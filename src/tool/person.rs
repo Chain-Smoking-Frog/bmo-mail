@@ -6,6 +6,7 @@
 
 use crate::clients::Failure;
 use crate::clients::receiver::Receiver;
+use crate::declared;
 use crate::settings::Settings;
 
 /// The person one call acts for, as the receiver stated them.
@@ -22,7 +23,9 @@ pub async fn decide(settings: &Settings, supervisor: &str) -> Result<Person, Str
   }
 
   let asked = |why| format!("the receiver could not be asked: {why}");
-  let receiver = Receiver::new(&settings.receiver).map_err(asked)?;
+  let receiver = Receiver::new(&settings.receiver)
+    .map_err(asked)?
+    .keyed(declared::unit_key(settings, "agency").ok(), declared::own_key(settings).ok());
   let acting = receiver.acting_for(supervisor).await.map_err(|why| match why {
     Failure::Refused { .. } => format!("{supervisor} has no account of its own to act as: {why}"),
     other => asked(other),

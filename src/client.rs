@@ -3,10 +3,11 @@
 //! contract and no caller's policy.
 
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
-use reqwest::{Method, RequestBuilder};
+use reqwest::{Method, RequestBuilder, Response};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::clients::under_key;
 use crate::wire::{
   Account, AccountKind, AccountPatch, Address, AddressQuery, Authorization, Draft, DraftPatch, Event,
   EventQuery, Folder, FolderPatch, Health, Label, ListQuery, Message, MessagePatch, MessageQuery,
@@ -62,11 +63,14 @@ pub fn segment(key: &str) -> String {
   utf8_percent_encode(key, SEGMENT).to_string()
 }
 
-/// The client of one service: its address, its bearer token, and the owner key it acts for.
+/// The client of one service: its address, its bearer token or a unit's key before it, and the owner key it acts
+/// for.
 #[derive(Clone)]
 pub struct MailClient {
   address: String,
   token: String,
+  /// The key of the unit calling, the bearer tried before the token.
+  key: Option<String>,
   owner: Option<String>,
   http: reqwest::Client,
 }
@@ -80,6 +84,7 @@ impl MailClient {
 
     Self {
       token: token.into(),
+      key: None,
       owner: None,
       http: bmo_app_transport::apply(reqwest::Client::builder(), &address)
         .build()
@@ -94,11 +99,16 @@ impl MailClient {
     self
   }
 
+  /// The same client calling first under a unit's `key`.
+  pub fn with_key(mut self, key: Option<String>) -> Self {
+    self.key = key;
+    self
+  }
+
   fn request(&self, method: Method, path: &str) -> RequestBuilder {
     let request = self
       .http
       .request(method, format!("{}{path}", self.address))
-      .bearer_auth(&self.token)
       .header(reqwest::header::ACCEPT, "application/json");
 
     match &self.owner {
@@ -107,9 +117,15 @@ impl MailClient {
     }
   }
 
+  async fn answered(&self, request: RequestBuilder) -> Called<Response> {
+    under_key("the mail service", request, self.key.as_deref(), &self.token)
+      .await
+      .map_err(|why| ClientFailure::Unreached(why.to_string()))
+  }
+
   /// Sends a call and answers the body of a success.
   async fn send(&self, request: RequestBuilder) -> Called<String> {
-    let answer = request.send().await.map_err(|why| ClientFailure::Unreached(why.to_string()))?;
+    let answer = self.answered(request).await?;
     let status = answer.status().as_u16();
     let body = answer.text().await.map_err(|why| ClientFailure::Unreadable(why.to_string()))?;
 
@@ -149,11 +165,7 @@ impl MailClient {
 
   /// A byte answer's bytes.
   async fn bytes(&self, path: &str) -> Called<Vec<u8>> {
-    let answer = self
-      .request(Method::GET, path)
-      .send()
-      .await
-      .map_err(|why| ClientFailure::Unreached(why.to_string()))?;
+    let answer = self.answered(self.request(Method::GET, path)).await?;
     let status = answer.status().as_u16();
 
     if !(200..300).contains(&status) {

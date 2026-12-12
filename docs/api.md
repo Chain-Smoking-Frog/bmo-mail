@@ -770,6 +770,12 @@ The service calls one other unit, the account service, for the relations of what
 delegation chain and to declare Outlook as a service read on a node; its hosted tool calls the units 「The hosted
 tool」 names.
 
+- **A unit's own key goes first** (`<data root>/env/identity/`): mail's own (`mail.token`) as `Caller-Key` beside
+  the token to the account service, and as the bearer to agency, the node service, the page-token service and the
+  receiver's chosen node; the tool host's (`agency.token`) as the bearer to the receiver's acting account and to
+  this service's own routes. A callee that answers 401 or 403 is asked the same once more under the token alone,
+  said once in the journal for each callee.
+
 - **The account service,** at the settings' `account_service` with its token, through its routes (bmo-web's
   `docs/boundary.md`, 「Organisation units」 and 「The delegation chain」; `docs/accounts.md`, 「Relations」) and
   nothing else:

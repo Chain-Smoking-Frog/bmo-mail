@@ -69,6 +69,11 @@ impl AccountService {
     Reach::of(NAME, upstream).map(Self)
   }
 
+  /// The same, naming the asking unit by its `key`.
+  pub fn keyed(self, key: Option<String>) -> Self {
+    Self(self.0.naming(key))
+  }
+
   /// Declares `service`, or declares it again as it stands.
   pub async fn declare(&self, service: &NodeServiceDeclaration) -> Result<(), Failure> {
     let _: Value = self.0.put(&format!("/node-services/{}", segment(service.key)), service).await?;

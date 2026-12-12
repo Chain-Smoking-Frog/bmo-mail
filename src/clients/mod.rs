@@ -9,9 +9,11 @@ pub mod node;
 pub mod page_tokens;
 pub mod receiver;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::Mutex;
 
-use reqwest::{Client, Method, RequestBuilder};
+use reqwest::{Client, Method, RequestBuilder, Response, StatusCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -68,12 +70,59 @@ pub fn client(address: &str) -> Client {
   bmo_app_transport::apply(Client::builder(), address).build().unwrap_or_default()
 }
 
+/// Whether a callee refused who asked: the answer after which the old way is tried once.
+pub fn refused(status: StatusCode) -> bool {
+  matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+}
+
+/// Says once for each callee that it refused a unit's key.
+pub fn said_retry(peer: &'static str) {
+  static SAID: Mutex<BTreeSet<&str>> = Mutex::new(BTreeSet::new());
+
+  if SAID.lock().is_ok_and(|mut said| said.insert(peer)) {
+    eprintln!("mail: {peer} refused the unit's key; asked under the token");
+  }
+}
+
+/// A request sent under `key` where one is held, and under `token` where none is or `peer` refuses the key.
+pub async fn under_key(
+  peer: &'static str,
+  request: RequestBuilder,
+  key: Option<&str>,
+  token: &str,
+) -> reqwest::Result<Response> {
+  if let Some(key) = key
+    && let Some(again) = request.try_clone()
+  {
+    let answer = request.bearer_auth(key).send().await?;
+
+    if !refused(answer.status()) {
+      return Ok(answer);
+    }
+
+    said_retry(peer);
+    return again.bearer_auth(token).send().await;
+  }
+
+  request.bearer_auth(token).send().await
+}
+
+/// A unit's key as a callee takes it.
+#[derive(Clone)]
+enum Key {
+  /// The bearer, in the token's place.
+  Bearer(String),
+  /// `Caller-Key` beside the token, as the account service takes it.
+  Named(String),
+}
+
 /// A unit reached at its address with its token.
 #[derive(Clone)]
 pub struct Reach {
   name: &'static str,
   address: String,
   token: Token,
+  key: Option<Key>,
   http: Client,
 }
 
@@ -94,9 +143,22 @@ impl Reach {
         name,
         address: address.to_owned(),
         token,
+        key: None,
       }),
       _ => Err(Failure::Unconfigured(format!("the settings name no address and token for {name}"))),
     }
+  }
+
+  /// The same, asked first with `key` as the bearer.
+  pub fn bearing(mut self, key: Option<String>) -> Self {
+    self.key = key.map(Key::Bearer);
+    self
+  }
+
+  /// The same, naming the asking unit by `key` beside the token.
+  pub fn naming(mut self, key: Option<String>) -> Self {
+    self.key = key.map(Key::Named);
+    self
   }
 
   /// The unit's address, without a trailing slash.
@@ -123,15 +185,13 @@ impl Reach {
     }
   }
 
-  fn request(&self, method: Method, path: &str) -> Result<RequestBuilder, Failure> {
-    let token = self.token()?;
-
-    Ok(self.http.request(method, format!("{}{path}", self.address)).bearer_auth(token))
+  fn request(&self, method: Method, path: &str) -> RequestBuilder {
+    self.http.request(method, format!("{}{path}", self.address))
   }
 
   /// `GET path`, read as `T`.
   pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, Failure> {
-    self.send(self.request(Method::GET, path)?).await
+    self.send(self.request(Method::GET, path)).await
   }
 
   /// `GET path` with the query pairs `query`, each name and value encoded by the request's own writer, read
@@ -141,17 +201,17 @@ impl Reach {
     path: &str,
     query: &[(&str, &str)],
   ) -> Result<T, Failure> {
-    self.send(self.request(Method::GET, path)?.query(query)).await
+    self.send(self.request(Method::GET, path).query(query)).await
   }
 
   /// `PUT path` with `body`, read as `T`.
   pub async fn put<B: Serialize, T: DeserializeOwned>(&self, path: &str, body: &B) -> Result<T, Failure> {
-    self.send(self.request(Method::PUT, path)?.json(body)).await
+    self.send(self.request(Method::PUT, path).json(body)).await
   }
 
   /// `POST path` with `body`, read as `T`.
   pub async fn post<B: Serialize, T: DeserializeOwned>(&self, path: &str, body: &B) -> Result<T, Failure> {
-    self.send(self.request(Method::POST, path)?.json(body)).await
+    self.send(self.request(Method::POST, path).json(body)).await
   }
 
   /// `DELETE path` with `body`, read as `T`.
@@ -160,14 +220,32 @@ impl Reach {
     path: &str,
     body: &B,
   ) -> Result<T, Failure> {
-    self.send(self.request(Method::DELETE, path)?.json(body)).await
+    self.send(self.request(Method::DELETE, path).json(body)).await
+  }
+
+  /// A request under the token beside `Caller-Key`, made once more without the key where the unit refuses it.
+  async fn named(&self, request: RequestBuilder, key: &str, token: &str) -> reqwest::Result<Response> {
+    let request = request.bearer_auth(token);
+    let again = request.try_clone();
+    let answer = request.header("caller-key", key).send().await?;
+
+    match again {
+      Some(again) if refused(answer.status()) => {
+        said_retry(self.name);
+        again.send().await
+      }
+      _ => Ok(answer),
+    }
   }
 
   async fn send<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T, Failure> {
-    let answer = request
-      .send()
-      .await
-      .map_err(|why| Failure::Unreached(format!("{} could not be reached: {why}", self.name)))?;
+    let token = self.token()?;
+    let answer = match &self.key {
+      Some(Key::Named(key)) => self.named(request, key, &token).await,
+      Some(Key::Bearer(key)) => under_key(self.name, request, Some(key), &token).await,
+      None => under_key(self.name, request, None, &token).await,
+    }
+    .map_err(|why| Failure::Unreached(format!("{} could not be reached: {why}", self.name)))?;
     let status = answer.status();
     let body = answer
       .bytes()

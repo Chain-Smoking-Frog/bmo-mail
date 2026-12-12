@@ -32,6 +32,11 @@ impl Agency {
     Reach::of(NAME, upstream).map(Self)
   }
 
+  /// The same, asked first under the unit's `key`.
+  pub fn keyed(self, key: Option<String>) -> Self {
+    Self(self.0.bearing(key))
+  }
+
   /// The node agency records as `account`'s own machine, its id compared as written out; none where it records
   /// none. The record marked `default`, where the account's runs are placed, plays no part.
   pub async fn own_node(&self, account: &str) -> Result<Option<String>, Failure> {

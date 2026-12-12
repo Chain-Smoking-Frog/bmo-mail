@@ -12,6 +12,7 @@ use sqlx::SqlitePool;
 
 use crate::clients::Failure;
 use crate::clients::account_service::{AccountService, Relation};
+use crate::declared;
 use crate::http::{FORBIDDEN, UPSTREAM_FAILED};
 use crate::routes::requests::{Asked, MailFault};
 use crate::servers::own_key;
@@ -101,7 +102,9 @@ impl Relations {
   /// The account service the settings name, or none.
   pub fn new(settings: &Settings) -> Self {
     Self {
-      account_service: AccountService::new(&settings.account_service).ok(),
+      account_service: AccountService::new(&settings.account_service)
+        .ok()
+        .map(|service| service.keyed(declared::own_key(settings).ok())),
     }
   }
 

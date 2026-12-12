@@ -26,6 +26,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::client::{ClientFailure, MailClient};
+use crate::declared;
 use crate::relations::{EDITOR, MACHINE_FILES, Relations};
 use crate::settings::Settings;
 
@@ -131,6 +132,7 @@ impl Calling {
   /// The mail service, acting for the person this call answers.
   pub fn mail(&self) -> MailClient {
     MailClient::new(format!("http://{}", self.settings.server.listen), &self.settings.server.token)
+      .with_key(declared::unit_key(&self.settings, "agency").ok())
       .acting_for(self.person.account.clone())
   }
 

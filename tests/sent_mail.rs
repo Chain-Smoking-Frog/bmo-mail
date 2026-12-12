@@ -579,11 +579,14 @@ async fn outlook_is_declared_to_the_account_service_as_a_service_read_on_a_node(
   let address = format!("http://{}", listener.local_addr().expect("the port reads"));
 
   tokio::spawn(async move { axum::serve(listener, router).await });
-  declare(Upstream {
-    address,
-    token: "account-test-token".to_owned(),
-    token_file: None,
-  })
+  declare(
+    Upstream {
+      address,
+      token: "account-test-token".to_owned(),
+      token_file: None,
+    },
+    None,
+  )
   .await;
 
   let declared = declared.lock().expect("the record opens");

@@ -122,6 +122,7 @@ fn next_page(graph: &str, link: &str) -> Result<Url, String> {
 /// does not stand otherwise.
 pub async fn read(
   upstream: &Upstream,
+  key: Option<String>,
   graph: &str,
   account: &str,
   day: &Day,
@@ -129,7 +130,7 @@ pub async fn read(
   // Graph stands on another machine, so its calls travel its address; the page-token service next door
   // reaches its own client, on the road its address gives it.
   let http = Client::new();
-  let tokens = PageTokens::new(upstream).map_err(|why| why.to_string())?;
+  let tokens = PageTokens::new(upstream).map_err(|why| why.to_string())?.keyed(key);
   let token = tokens.page_token(account, &SCOPES).await.map_err(|why| why.to_string())?.token;
   let mut next = Some(first_page(graph, day)?);
   let mut messages = Vec::new();

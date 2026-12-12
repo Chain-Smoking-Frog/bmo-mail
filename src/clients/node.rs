@@ -38,12 +38,17 @@ pub struct Run {
   pub stdout_cut: bool,
 }
 
-/// The node service's runs route, reached with the caller's own token.
+/// The node service's runs route, reached with the caller's own key or token.
 pub struct NodeService(Reach);
 
 impl NodeService {
   pub fn new(upstream: &Upstream) -> Result<Self, Failure> {
     Reach::of(NAME, upstream).map(Self)
+  }
+
+  /// The same, asked first under the unit's `key`.
+  pub fn keyed(self, key: Option<String>) -> Self {
+    Self(self.0.bearing(key))
   }
 
   /// Runs `ask` on `node` and answers its end.

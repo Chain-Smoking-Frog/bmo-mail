@@ -36,10 +36,11 @@ pub const DECLARATION: NodeServiceDeclaration = NodeServiceDeclaration {
 
 /// Declares Outlook to the account service `upstream` names, again after a growing wait while it does not take
 /// the declaration; nothing where the settings name no account service.
-pub async fn declare(upstream: Upstream) {
+pub async fn declare(upstream: Upstream, key: Option<String>) {
   let Ok(account_service) = AccountService::new(&upstream) else {
     return;
   };
+  let account_service = account_service.keyed(key);
   let mut wait = std::time::Duration::from_secs(5);
 
   for _ in 0..8 {
@@ -137,11 +138,12 @@ fn unpack(stdout: &str) -> Result<Answer, String> {
 /// stand otherwise.
 pub async fn read(
   upstream: &Upstream,
+  key: Option<String>,
   node: &str,
   account: &str,
   day: &Day,
 ) -> Result<Vec<SentMessage>, String> {
-  let service = NodeService::new(upstream).map_err(|why| why.to_string())?;
+  let service = NodeService::new(upstream).map_err(|why| why.to_string())?.keyed(key);
   let ask = RunAsk {
     account,
     command: SCRIPT,

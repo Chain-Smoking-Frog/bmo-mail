@@ -27,11 +27,16 @@ pub fn lines() -> Result<Vec<Designed>, String> {
 
 /// The unit's own key, where the settings' data root holds one.
 pub fn own_key(settings: &Settings) -> Result<String, String> {
+  unit_key(settings, NAMESPACE)
+}
+
+/// The key of the unit of `namespace`, where the settings' data root holds one.
+pub fn unit_key(settings: &Settings, namespace: &str) -> Result<String, String> {
   if settings.server.data_root.as_os_str().is_empty() {
-    return Err("the settings name no data root, so the unit has no key".to_owned());
+    return Err("the settings name no data root, so no unit has a key".to_owned());
   }
 
-  identity_key(&settings.server.data_root, NAMESPACE)
+  identity_key(&settings.server.data_root, namespace)
 }
 
 /// The relations declared as soon as the account service answers, asked again after `pause` while it does not.

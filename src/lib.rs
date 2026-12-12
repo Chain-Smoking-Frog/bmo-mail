@@ -152,7 +152,9 @@ pub async fn serve(settings: Settings) -> Result<(), String> {
   let declaring = Arc::clone(&standing);
 
   tokio::spawn(async move { declaring.organisation.declare().await });
-  tokio::spawn(sent_mail::outlook::declare(standing.settings.account_service.clone()));
+  let own = declared::own_key(&standing.settings).ok();
+
+  tokio::spawn(sent_mail::outlook::declare(standing.settings.account_service.clone(), own));
 
   let router = http::router(Arc::clone(&standing)).map_err(|faults| faults.join("; "))?;
   let listener = TcpListener::bind(listen)

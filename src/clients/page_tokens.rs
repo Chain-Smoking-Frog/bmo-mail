@@ -30,6 +30,11 @@ impl PageTokens {
     Reach::of(NAME, upstream).map(Self)
   }
 
+  /// The same, asked first under the unit's `key`.
+  pub fn keyed(self, key: Option<String>) -> Self {
+    Self(self.0.bearing(key))
+  }
+
   /// The token the service lends for `account`, holding one of `scopes`.
   pub async fn page_token(&self, account: &str, scopes: &[&str]) -> Result<PageToken, Failure> {
     let account = account

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::clients::Failure;
 use crate::clients::agency::Agency;
 use crate::clients::receiver::Receiver;
+use crate::declared;
 use crate::settings::Settings;
 
 /// What the tool is asked.
@@ -138,7 +139,10 @@ pub async fn node_of(settings: &Settings, account: &str) -> Result<String, Strin
     move |why| format!("{unit} could not be asked: {why}")
   }
 
-  let receiver = Receiver::new(&settings.receiver).map_err(unasked("the receiver"))?;
+  let own = declared::own_key(settings).ok();
+  let receiver = Receiver::new(&settings.receiver)
+    .map_err(unasked("the receiver"))?
+    .keyed(declared::unit_key(settings, "agency").ok(), own.clone());
 
   if let Some(chosen) = receiver
     .chosen_node(account, outlook::DECLARATION.key)
@@ -150,6 +154,7 @@ pub async fn node_of(settings: &Settings, account: &str) -> Result<String, Strin
 
   Agency::new(&settings.agency)
     .map_err(unasked("agency"))?
+    .keyed(own)
     .own_node(account)
     .await
     .map_err(unasked("agency"))?
@@ -173,10 +178,11 @@ pub async fn read(
   let day = Day::of(ask.day.as_deref(), zone, now)?;
   let node = node_of(settings, account).await?;
 
-  let (road, mut messages) = match outlook::read(&settings.node, &node, account, &day).await {
+  let own = declared::own_key(settings).ok();
+  let (road, mut messages) = match outlook::read(&settings.node, own.clone(), &node, account, &day).await {
     Ok(messages) => (Road::Outlook, messages),
     Err(outlook) => {
-      match graph::read(&settings.page_tokens, &settings.graph.address, account, &day).await {
+      match graph::read(&settings.page_tokens, own, &settings.graph.address, account, &day).await {
         Ok(messages) => (Road::Graph, messages),
         Err(graph) => {
           return Err(format!("neither road stood on {node}: Outlook: {outlook}; Graph: {graph}"));

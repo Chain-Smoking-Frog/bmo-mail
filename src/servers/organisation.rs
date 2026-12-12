@@ -13,7 +13,8 @@ use axum::http::StatusCode;
 use bmo_app_service::{Answered, Chain, Resolution, Subject, path_of};
 use serde_json::{Value, json};
 
-use crate::clients::Reach;
+use crate::clients::{Reach, said_retry};
+use crate::declared;
 use crate::http::{FORBIDDEN, UPSTREAM_FAILED};
 use crate::routes::requests::{Asked, MailFault};
 use crate::servers::{PLATFORM, link_writers};
@@ -57,6 +58,8 @@ pub struct Offering {
 /// its file held then.
 pub struct Organisation {
   account_service: Option<Reach>,
+  /// The service's own key, which every ask of the chain names.
+  key: Option<String>,
   chain: Mutex<Option<(String, Chain)>>,
 }
 
@@ -125,21 +128,56 @@ fn undeclared(answered: &Answered) -> bool {
 
 /// Declares the kind; a refusal or no answer is the call's failure.
 async fn declare(chain: &Chain) -> Result<(), MailFault> {
-  chain.declare(&[kind()]).await.map_err(unanswered)
+  let kinds = &[kind()];
+
+  either(chain, Result::is_err, |chain| async move { chain.declare(kinds).await })
+    .await
+    .map_err(unanswered)
+}
+
+/// The same chain under the token alone.
+fn unkeyed(chain: &Chain) -> Chain {
+  chain.clone().keyed(None::<String>)
+}
+
+/// A call of the chain under the service's key, made once more under the token alone where `refusal` says the
+/// account service refused it.
+async fn either<T, F, A>(
+  chain: &Chain,
+  refusal: impl Fn(&Result<T, String>) -> bool,
+  call: F,
+) -> Result<T, String>
+where
+  F: Fn(Chain) -> A,
+  A: Future<Output = Result<T, String>>,
+{
+  let answered = call(chain.clone()).await;
+
+  if !refusal(&answered) {
+    return answered;
+  }
+
+  said_retry(NAME);
+  call(unkeyed(chain)).await
+}
+
+/// Whether an answered call was refused for who asked.
+fn turned_away(answered: &Result<Answered, String>) -> bool {
+  answered.as_ref().is_ok_and(|answered| matches!(answered.status, 401 | 403))
 }
 
 /// A call of the chain answered, the kind declared and the call asked once more where the chain did not know it; a
 /// refusal over `link` is the route's.
 async fn asked<F, A>(chain: &Chain, link: &str, call: F) -> Result<Answered, MailFault>
 where
-  F: Fn() -> A,
+  F: Fn(Chain) -> A,
   A: Future<Output = Result<Answered, String>>,
 {
-  let mut answered = call().await.map_err(unanswered)?;
+  let mut answered = either(chain, turned_away, &call).await.map_err(unanswered)?;
 
   if undeclared(&answered) {
     declare(chain).await?;
-    answered = call().await.map_err(unanswered)?;
+    answered = either(chain, turned_away, &call).await.map_err(unanswered)?;
   }
 
   if answered.ok() { Ok(answered) } else { Err(refused(&answered, link)) }
@@ -150,6 +188,7 @@ impl Organisation {
   pub fn new(settings: &Settings) -> Self {
     Self {
       account_service: Reach::of(NAME, &settings.account_service).ok(),
+      key: declared::own_key(settings).ok(),
       chain: Mutex::new(None),
     }
   }
@@ -174,8 +213,9 @@ impl Organisation {
     }
 
     // The chain is asked over the road the base gives the account service's address.
-    let chain =
-      Chain::new(account_service.address(), &token, DECLARED_BY, WAIT).with_road(bmo_app_transport::apply);
+    let chain = Chain::new(account_service.address(), &token, DECLARED_BY, WAIT)
+      .with_road(bmo_app_transport::apply)
+      .keyed(self.key.clone());
 
     *held = Some((token, chain.clone()));
     Ok(Some(chain))
@@ -192,7 +232,11 @@ impl Organisation {
   pub async fn declare(&self) {
     match self.chain() {
       Ok(Some(chain)) => {
-        if let Err(why) = chain.declare(&[kind()]).await {
+        let kinds = &[kind()];
+
+        if let Err(why) =
+          either(&chain, Result::is_err, |chain| async move { chain.declare(kinds).await }).await
+        {
           eprintln!("mail: the account service did not take the kind {KIND}: {why}");
         }
       }
@@ -219,12 +263,12 @@ impl Organisation {
     let Some(person) = person(owner) else {
       return Ok(platform_alone());
     };
-    let resolve = || chain.resolve(KIND, Subject::Person(person));
-    let mut resolved = resolve().await.map_err(unanswered)?;
+    let resolve = |chain: Chain| async move { chain.resolve(KIND, Subject::Person(person)).await };
+    let mut resolved = either(&chain, Result::is_err, resolve).await.map_err(unanswered)?;
 
     if resolved == Resolution::Undeclared {
       declare(&chain).await?;
-      resolved = resolve().await.map_err(unanswered)?;
+      resolved = either(&chain, Result::is_err, resolve).await.map_err(unanswered)?;
     }
 
     let resolved = match resolved {
@@ -255,7 +299,7 @@ impl Organisation {
   pub async fn writable(&self, link: &str, owner: &str) -> Result<bool, MailFault> {
     let chain = self.named_chain()?;
     let person = person(owner).ok_or_else(|| no_person(link))?;
-    let entry = asked(&chain, link, || chain.entry(KIND, link, person)).await?;
+    let entry = asked(&chain, link, |chain| async move { chain.entry(KIND, link, person).await }).await?;
 
     Ok(entry.body["writable"].as_bool().unwrap_or(false))
   }
@@ -265,16 +309,22 @@ impl Organisation {
     let chain = self.named_chain()?;
     let person = person(owner).ok_or_else(|| no_person(link))?;
 
-    asked(&chain, link, || chain.write_value(KIND, link, person, json!(ids)))
-      .await
-      .map(drop)
+    asked(
+      &chain,
+      link,
+      |chain| async move { chain.write_value(KIND, link, person, json!(ids)).await },
+    )
+    .await
+    .map(drop)
   }
 }
 
 /// The names of the units on a person's path, by their links, as the account service answers the person's unit;
 /// none where the person stands in no unit.
 async fn unit_names(chain: &Chain, person: i64) -> Result<HashMap<String, String>, MailFault> {
-  let answered = chain.read(&format!("/users/{person}/unit"), None).await.map_err(unanswered)?;
+  let path = &format!("/users/{person}/unit");
+  let read = |chain: Chain| async move { chain.read(path, None).await };
+  let answered = either(chain, turned_away, read).await.map_err(unanswered)?;
 
   if answered.status == 404 {
     return Ok(HashMap::new());
