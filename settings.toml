@@ -7,6 +7,9 @@
 listen = "127.0.0.1:3330"
 # The bearer token every caller presents. A deployment names its own.
 token = ""
+# The deployment's data root, where the unit's key stands (env/identity/mail.token); empty reads BMO_DATA_DIR,
+# else .local/share/bmo/data under the home.
+data_root = ""
 
 [store]
 # The SQLite file the labels, rules, settings, marks, known addresses and sender logos stand in.

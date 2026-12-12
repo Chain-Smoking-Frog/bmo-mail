@@ -62,7 +62,7 @@ impl Held {
       .collect()
   }
 
-  fn holds(&self, subject: &str, relation: &str, object: &str) -> bool {
+  pub fn holds(&self, subject: &str, relation: &str, object: &str) -> bool {
     let mut subjects = vec![subject.to_owned()];
 
     subjects.extend(self.units.get(subject).cloned().unwrap_or_default());
@@ -74,7 +74,7 @@ impl Held {
     };
 
     match relation {
-      "owner" | "member" | "admin" => written(relation),
+      "owner" | "member" | "admin" | "act_for" => written(relation),
       "editor" => written("editor") || written("owner") || written("admin"),
       "viewer" => written("viewer") || written("editor") || written("owner") || written("admin"),
       _ => false,

@@ -4,6 +4,7 @@
 mod accounts;
 mod baseline;
 mod console;
+mod declared;
 mod drafts;
 mod import;
 mod pop3;
@@ -13,6 +14,7 @@ mod road;
 mod sent_mail;
 mod servers;
 mod settings;
+mod support;
 mod tool;
 mod watcher;
 mod words;

@@ -23,7 +23,7 @@ pub fn face(console: &Console) -> Result<Option<ConsoleFace>, String> {
     return Ok(None);
   }
 
-  ConsoleFace::new(DECLARATION, &folder(&console.dir), &console.token)
+  ConsoleFace::new(DECLARATION, &folder(&console.dir), console.token.as_str())
     .map(Some)
     .map_err(|why| format!("the console face is refused: {why}"))
 }

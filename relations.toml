@@ -1,0 +1,84 @@
+# What this unit's own design allows, declared to the account service under the unit's key every time it starts
+# (docs/api.md, 「Who calls」). Each line's object stands in this unit's own namespace. The classes of route a key
+# is judged on follow each route's guard: `mail/screen:*` (the screens and the tool), `mail/removal:*` (removing
+# an owner or a unit), `mail/system-mail:root`, `mail/stream:events`, `mail/health:root` and the console's own
+# standing; what a person reaches is judged on the accounts and servers themselves.
+
+# The console acts for every signed-in person, removes what a person or a unit keeps, sends the platform's system
+# mail and reads the event stream for its notices.
+[[relation]]
+subject = "service:web"
+relation = "act_for"
+object = "mail/user:*"
+why = "The console calls the screens' routes for the signed-in person."
+
+[[relation]]
+subject = "service:web"
+relation = "editor"
+object = "mail/screen:*"
+why = "The console reads and writes the screens' routes for the person."
+
+[[relation]]
+subject = "service:web"
+relation = "editor"
+object = "mail/console:root"
+why = "The console is the unit whose screens the console face guards; no other unit holds this."
+
+[[relation]]
+subject = "service:web"
+relation = "editor"
+object = "mail/removal:*"
+why = "The permanent delete of an account or a unit counts what mail keeps of it, and removes it."
+
+[[relation]]
+subject = "service:web"
+relation = "editor"
+object = "mail/system-mail:root"
+why = "The account service sends the platform's system mail through a server of the platform."
+
+[[relation]]
+subject = "service:web"
+relation = "viewer"
+object = "mail/stream:events"
+why = "The console reads the event stream for its notices, naming no person."
+
+# The hosted tool, run by the agency's tool host, acts for the person its holder stands for.
+[[relation]]
+subject = "service:agency"
+relation = "act_for"
+object = "mail/user:*"
+why = "The tool host calls the mail tool for the person the tool session's holder stands for."
+
+[[relation]]
+subject = "service:agency"
+relation = "editor"
+object = "mail/screen:*"
+why = "The mail tool reads, files, drafts and sends a person's own mail."
+
+# Every signed-in person uses the screens.
+[[relation]]
+subject = "user:*"
+relation = "editor"
+object = "mail/screen:*"
+why = "Every signed-in person uses the screens; what they reach is judged on the accounts and servers."
+
+# The platform's own subject owns the event stream, which the console's credential reads for its notices.
+[[relation]]
+subject = "system:root"
+relation = "owner"
+object = "mail/stream:events"
+why = "The platform reads the event stream for the console's notices."
+
+# The deployment's health probe.
+[[relation]]
+subject = "service:testbed"
+relation = "viewer"
+object = "mail/health:root"
+why = "The testbed probes the unit's health."
+
+# no relation: the operator's `health`, `console-reach` and `mcp` commands run on this machine and use the
+#   service token of the deployment's settings.
+# no relation: the node service declarations, the relation checks and writes and the delegation chain are calls on
+#   the account service's own objects; the receiver's, the agency's, the node service's and the page-token
+#   service's calls are judged on the objects those units declare.
+# no relation: Microsoft Graph, IMAP, POP3 and SMTP calls go to external servers.

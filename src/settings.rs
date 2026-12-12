@@ -56,6 +56,9 @@ pub struct Server {
   pub listen: SocketAddr,
   /// The bearer token every caller presents; an empty one lets no caller in.
   pub token: String,
+  /// The deployment's data root, where the unit's key and the other units' files stand; where empty,
+  /// `BMO_DATA_DIR`, else the conventional one under the home.
+  pub data_root: PathBuf,
 }
 
 /// The store of labels, rules, settings, marks, known addresses and sender logos.
@@ -223,7 +226,11 @@ impl Settings {
     let folder = data_root.join(DEPLOYED_FOLDER);
     let local = folder.join(DEPLOYED_FILE);
 
-    Self::layered(&folder, &[local], Some(HashMap::new()))
+    let mut settings = Self::layered(&folder, &[local], Some(HashMap::new()))?;
+
+    settings.server.data_root = data_root.to_path_buf();
+
+    Ok(settings)
   }
 
   /// The defaults, then each of `files` that stands, in order, then the environment, with every relative path
@@ -233,6 +240,17 @@ impl Settings {
     files: &[PathBuf],
     environment: Option<HashMap<String, String>>,
   ) -> Result<Self, SettingsError> {
+    // What the data root is read from: the environment given, else the process's own.
+    let named = |name: &str| {
+      match &environment {
+        Some(given) => given.get(name).cloned(),
+        None => std::env::var(name).ok(),
+      }
+      .filter(|value| !value.is_empty())
+    };
+    let data_root = named("BMO_DATA_DIR")
+      .map(PathBuf::from)
+      .or_else(|| named("HOME").map(|home| PathBuf::from(home).join(".local/share/bmo/data")));
     let environment = Environment::with_prefix(ENVIRONMENT_PREFIX)
       .prefix_separator("_")
       .separator("__")
@@ -245,6 +263,11 @@ impl Settings {
     let mut settings: Self = layers.add_source(environment).build()?.try_deserialize()?;
 
     settings.folder = dir.to_path_buf();
+    settings.server.data_root = if settings.server.data_root.as_os_str().is_empty() {
+      data_root.unwrap_or_default()
+    } else {
+      dir.join(&settings.server.data_root)
+    };
     settings.store.path = dir.join(&settings.store.path);
     settings.staging.dir = dir.join(&settings.staging.dir);
     settings.console.dir = dir.join(&settings.console.dir);

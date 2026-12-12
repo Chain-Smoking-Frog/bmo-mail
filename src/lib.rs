@@ -10,6 +10,7 @@ pub mod avatars;
 pub mod client;
 pub mod clients;
 pub mod console;
+pub mod declared;
 pub mod events;
 pub mod health;
 pub mod http;
@@ -144,6 +145,7 @@ pub async fn serve(settings: Settings) -> Result<(), String> {
     Err(why) => eprintln!("mail: the accounts file could not be imported: {why:?}"),
   }
 
+  declared::start(Arc::clone(&standing), Duration::from_secs(5));
   tokio::spawn(keep_related(Arc::clone(&standing)));
 
   let declaring = Arc::clone(&standing);
