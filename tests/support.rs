@@ -21,6 +21,8 @@ pub const KEY_AGENCY: &str = "key-agency";
 pub const KEY_TESTBED: &str = "key-testbed";
 /// A unit the account service knows and mail's design gives nothing.
 pub const KEY_OTHER: &str = "key-other";
+/// A key the account service does not know.
+pub const KEY_UNKNOWN: &str = "key-unknown";
 
 /// What the stand-in holds of keys and was asked.
 #[derive(Default)]
@@ -47,6 +49,15 @@ pub struct Stood {
 }
 
 impl Stood {
+  /// Lays mail's own declaration down as the account service holds it, as a start would have declared it.
+  pub fn take_design(&self) {
+    let mut relations = self.relations.lock().unwrap();
+
+    for line in bmo_mail::declared::lines().expect("relations.toml reads") {
+      relations.grant(&line.subject, &line.relation, &line.object);
+    }
+  }
+
   fn gives(&self, subject: &str, relation: &str, object: &str) -> bool {
     let kind = object.split_once(':').map(|(kind, _)| format!("{kind}:*")).unwrap_or_default();
     let relations = self.relations.lock().unwrap();

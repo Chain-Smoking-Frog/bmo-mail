@@ -126,6 +126,11 @@ async fn remove(State(relations): State<Relations>, Json(body): Json<Value>) -> 
   StatusCode::NO_CONTENT.into_response()
 }
 
+/// What `POST /callers/check` answers of a bearer that is no unit's key.
+pub async fn no_unit() -> Json<Value> {
+  Json(json!({ "caller": null, "holds": false }))
+}
+
 /// The stand-in's relation routes, to stand alone or beside another stand-in's.
 pub fn routes(relations: Relations) -> Router {
   Router::new()
@@ -149,7 +154,7 @@ pub async fn serve(app: Router) -> String {
 /// The relations stood in alone, and the settings naming them as the account service.
 pub async fn stand_in() -> (Relations, Vec<(&'static str, String)>) {
   let relations = Relations::default();
-  let address = serve(routes(Arc::clone(&relations))).await;
+  let address = serve(routes(Arc::clone(&relations)).route("/callers/check", post(no_unit))).await;
 
   (relations, keys(address))
 }

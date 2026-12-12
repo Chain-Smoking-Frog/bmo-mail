@@ -27,6 +27,8 @@ pub const ADMIN: &str = "admin";
 pub const EDITOR: &str = "editor";
 /// The relation of whoever may read an object.
 pub const VIEWER: &str = "viewer";
+/// Acting for a person, on `mail/user:<id>`.
+pub const ACT_FOR: &str = "act_for";
 
 /// The object the files of the machine this service runs on are.
 pub const MACHINE_FILES: &str = "mail/machine:files";
@@ -174,6 +176,22 @@ impl Relations {
     let allowed = service.check(&[check]).await.map_err(|why| unanswered(&why))?;
 
     Ok(allowed.first().copied().unwrap_or(false))
+  }
+
+  /// What the account service answers of the unit `key` belongs to (`AccountService::caller_holds`).
+  pub async fn caller_holds(
+    &self,
+    key: &str,
+    relation: &'static str,
+    object: &str,
+    acting_for: Option<&str>,
+  ) -> Result<bool, MailFault> {
+    let service = self.service()?;
+
+    service
+      .caller_holds(key, relation, object, acting_for)
+      .await
+      .map_err(|why| unanswered(&why))
   }
 
   /// Whether the account service says the platform's own subject views the event stream.

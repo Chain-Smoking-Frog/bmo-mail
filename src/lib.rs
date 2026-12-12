@@ -7,6 +7,7 @@ pub mod accounts;
 pub mod adapters;
 pub mod announcements;
 pub mod avatars;
+pub mod callers;
 pub mod client;
 pub mod clients;
 pub mod console;

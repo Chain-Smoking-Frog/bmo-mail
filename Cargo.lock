@@ -423,6 +423,7 @@ version = "0.0.0"
 dependencies = [
  "async-imap",
  "async-pop",
+ "async-trait",
  "axum",
  "base64 0.23.1",
  "bmo-app-service",

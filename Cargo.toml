@@ -20,6 +20,8 @@ path = "src/main.rs"
 test = false
 
 [dependencies]
+# The console's key, answered for by the account service, as the console face's trait takes it.
+async-trait = "0.1.92"
 # IMAP: the work connection the routes go through and the watcher's IDLE connection.
 async-imap = { version = "0.12.0", default-features = false, features = ["runtime-tokio"] }
 # POP3: a `pop3-smtp` account's maildrop, read one session at a time.

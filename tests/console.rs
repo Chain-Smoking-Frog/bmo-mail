@@ -26,7 +26,7 @@ fn provider() {
   let _ = tokio_rustls::rustls::crypto::ring::default_provider().install_default();
 }
 
-fn scratch(name: &str) -> PathBuf {
+pub(crate) fn scratch(name: &str) -> PathBuf {
   provider();
 
   let folder = std::env::temp_dir().join(format!("bmo-mail-console-{}-{name}", std::process::id()));
@@ -56,7 +56,7 @@ fn vendored_release() -> PathBuf {
 }
 
 /// The layer the vendored release names, as its bundle build writes it.
-fn vendored_layer() -> String {
+pub(crate) fn vendored_layer() -> String {
   let release = vendored_release();
   let name = release.file_name().and_then(|name| name.to_str()).expect("the release is named");
 
@@ -64,7 +64,7 @@ fn vendored_layer() -> String {
 }
 
 /// A bundle build in the folder's `console/`: a module, a stylesheet, words and the layer it was built on.
-fn built(folder: &Path, layer: Option<&str>) {
+pub(crate) fn built(folder: &Path, layer: Option<&str>) {
   let console = folder.join("console");
 
   std::fs::create_dir_all(&console).expect("the console folder is made");
@@ -171,7 +171,7 @@ async fn the_console_credential_reaches_the_screen_routes_alone() {
 
   assert_eq!(call(&address, "/health", &[("authorization", &console)]).await.0, 401);
   assert_eq!(call(&address, "/health", &[("authorization", &service_token)]).await.0, 200);
-  assert_eq!(call(&address, "/console-manifest", &[("authorization", &service_token)]).await.0, 401);
+  assert_eq!(call(&address, "/console-manifest", &[("authorization", &service_token)]).await.0, 403);
 }
 
 /// The events a service holds, read as a page with these headers: the status and the kinds that came.
@@ -305,7 +305,7 @@ async fn the_console_reads_the_whole_stream_only_by_the_platforms_relation() {
     )
     .await
     .0,
-    401
+    403
   );
 }
 

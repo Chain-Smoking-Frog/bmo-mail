@@ -7,6 +7,7 @@ mod console;
 mod declared;
 mod drafts;
 mod import;
+mod keys;
 mod pop3;
 mod relations;
 mod removal;

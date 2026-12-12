@@ -91,6 +91,40 @@ impl AccountService {
     }
   }
 
+  /// Whether the unit `key` belongs to holds `relation` on `object`, and for `acting_for`, a person `user:<id>`,
+  /// also whether it acts for them and they hold it: `POST /callers/check`. A key it does not know holds nothing.
+  pub async fn caller_holds(
+    &self,
+    key: &str,
+    relation: &str,
+    object: &str,
+    acting_for: Option<&str>,
+  ) -> Result<bool, Failure> {
+    #[derive(Serialize)]
+    struct Asked<'a> {
+      key: &'a str,
+      relation: &'a str,
+      object: &'a str,
+      #[serde(rename = "for", skip_serializing_if = "Option::is_none")]
+      acting_for: Option<&'a str>,
+    }
+
+    #[derive(Deserialize)]
+    struct Verdict {
+      holds: bool,
+    }
+
+    let asked = Asked {
+      key,
+      relation,
+      object,
+      acting_for,
+    };
+    let verdict: Verdict = self.0.post("/callers/check", &asked).await?;
+
+    Ok(verdict.holds)
+  }
+
   /// Writes a relation; one that stands already changes nothing.
   pub async fn write(&self, relation: &Relation) -> Result<(), Failure> {
     let _: Value = self.0.put("/relations", relation).await?;

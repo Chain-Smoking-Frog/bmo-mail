@@ -23,6 +23,7 @@ use crate::accounts::Accounts;
 use crate::accounts::authorizations::Authorizations;
 use crate::adapters::{Context, Mailboxes};
 use crate::avatars::Avatars;
+use crate::callers;
 use crate::console;
 use crate::events::Events;
 use crate::relations::Relations;
@@ -445,31 +446,46 @@ fn no_owner_key() -> Refused {
     .next("Call through the console, which sets Owner-Key, or name the owner key in Owner-Key.")
 }
 
-/// Whether a request carries as its bearer the service's token, or on a route the screen uses the console's
-/// credential; an empty token or credential lets nobody in.
-fn authorized(standing: &Standing, request: &Request, guard: Guard) -> bool {
+/// How a request's bearer stands at a route of a guard.
+enum Bearer {
+  /// One of the settings' tokens, on a route taking it.
+  Token,
+  /// Another bearer, to be judged as a unit's key.
+  Key(String),
+  Refused,
+}
+
+/// The service's token, or on a route the screen uses the console's credential, or for the system mail the
+/// account service's; an empty token or credential lets nobody in. Any other bearer is a unit's key where an
+/// account service is named to answer for it, and one of the tokens on a route not taking it is never one.
+fn authorized(standing: &Standing, request: &Request, guard: Guard) -> Bearer {
   let presented = request
     .headers()
     .get(header::AUTHORIZATION)
     .and_then(|value| value.to_str().ok())
-    .and_then(|value| value.strip_prefix("Bearer "));
+    .and_then(|value| value.strip_prefix("Bearer "))
+    .filter(|presented| !presented.is_empty());
   let Some(presented) = presented else {
-    return false;
+    return Bearer::Refused;
   };
   let settings = &standing.settings;
-  let accepted = |expected: &str| !expected.is_empty() && presented == expected;
+  let system_mail = settings.system_mail.credential().unwrap_or_else(|why| {
+    eprintln!("mail: the system mail credential could not be read: {why}");
+    None
+  });
+  let console = matches!(guard, Guard::Screen | Guard::Console | Guard::Stream);
 
-  accepted(&settings.server.token)
-    || (matches!(guard, Guard::Screen | Guard::Console | Guard::Stream)
-      && accepted(&settings.console.token))
-    || (guard == Guard::SystemMail
-      && match settings.system_mail.credential() {
-        Ok(credential) => credential.is_some_and(|credential| accepted(&credential)),
-        Err(why) => {
-          eprintln!("mail: the system mail credential could not be read: {why}");
-          false
-        }
-      })
+  if presented == settings.server.token {
+    Bearer::Token
+  } else if presented == settings.console.token {
+    if console { Bearer::Token } else { Bearer::Refused }
+  } else if system_mail.is_some_and(|credential| presented == credential) {
+    if guard == Guard::SystemMail { Bearer::Token } else { Bearer::Refused }
+  } else if settings.account_service.address.is_empty() {
+    Bearer::Refused
+  } else {
+    Bearer::Key(presented.to_owned())
+  }
 }
 
 /// What a request to a path no route claims is answered.
@@ -488,7 +504,7 @@ type Guarded = (Guard, MethodRouter<Arc<Standing>>);
 /// The router answering every registered route behind the token, with the console face beside them where the
 /// settings make one and its guard laid over them, or what is wrong with the routes linked in or the face.
 pub fn router(standing: Arc<Standing>) -> Result<Router, Vec<String>> {
-  let face = console::face(&standing.settings.console).map_err(|why| vec![why])?;
+  let face = console::face(&standing.settings, &standing.relations).map_err(|why| vec![why])?;
   let faults = route_faults();
 
   if !faults.is_empty() {
@@ -505,9 +521,22 @@ pub fn router(standing: Arc<Standing>) -> Result<Router, Vec<String>> {
       continue;
     };
     let handler = move |State(standing): State<Arc<Standing>>, request: Request| async move {
-      if !authorized(&standing, &request, route.operation().guard) {
-        return Refused::new(StatusCode::UNAUTHORIZED, UNAUTHORIZED, "a missing or wrong token")
-          .into_response();
+      let guard = route.operation().guard;
+
+      match authorized(&standing, &request, guard) {
+        Bearer::Token => {}
+        Bearer::Key(key) => {
+          let method = request.method().clone();
+          let owner = Some(header_of(&request, OWNER_KEY).to_owned()).filter(|owner| !owner.is_empty());
+
+          if let Err(refused) = callers::admit(&standing, &key, guard, &method, owner.as_deref()).await {
+            return refused.into_response();
+          }
+        }
+        Bearer::Refused => {
+          return Refused::new(StatusCode::UNAUTHORIZED, UNAUTHORIZED, "a missing or wrong token")
+            .into_response();
+        }
       }
 
       if matches!(route.operation().guard, Guard::Screen | Guard::Console)

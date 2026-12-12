@@ -10,7 +10,7 @@ use axum::Router;
 use axum::extract::{Path as UrlPath, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Json, Response};
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use bmo_mail::accounts::Keeping;
 use bmo_mail::client::{ClientFailure, MailClient};
 use bmo_mail::http::{Standing, router};
@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
-use crate::relations::{Relations, routes};
+use crate::relations::{Relations, no_unit, routes};
 
 const TOKEN: &str = "test-token";
 const SYSTEM_TOKEN: &str = "system-mail-token";
@@ -208,7 +208,7 @@ async fn account_service(chain: Shared) -> (String, Relations) {
     .route("/users/{user}/unit", get(unit_of))
     .with_state(chain);
   let relations = Relations::default();
-  let app = app.merge(routes(Arc::clone(&relations)));
+  let app = app.merge(routes(Arc::clone(&relations))).route("/callers/check", post(no_unit));
   let listener = TcpListener::bind("127.0.0.1:0").await.expect("the stand-in listens");
   let address = format!("http://{}", listener.local_addr().expect("the address is known"));
 
@@ -605,7 +605,7 @@ async fn the_account_service_sends_system_mail_through_a_platform_server_with_a_
 
   assert_eq!(
     refused(MailClient::new(&address, "wrong").outgoing_servers().await.unwrap_err()),
-    (401, "unauthorized".into())
+    (403, "forbidden".into())
   );
   assert_eq!(
     refused(

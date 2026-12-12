@@ -11,7 +11,7 @@ use std::sync::Arc;
 use axum::extract::Path as UrlPath;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Json, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use bmo_mail::client::MailClient;
 use bmo_mail::http::{Standing, router};
 use bmo_mail::relations::{account_object, server_object};
@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use sqlx::SqlitePool;
 use sqlx::sqlite::SqliteConnectOptions;
 
-use crate::relations::{Relations, keys, routes, serve};
+use crate::relations::{Relations, keys, no_unit, routes, serve};
 
 const TOKEN: &str = "test-token";
 const CONSOLE: &str = "console-token";
@@ -56,7 +56,9 @@ async fn account_service(relations: Relations) -> String {
     }
   }
 
-  serve(routes(relations).route("/chain/kinds/mail.servers/links/{link}", get(entry))).await
+  let app = routes(relations).route("/callers/check", post(no_unit));
+
+  serve(app.route("/chain/kinds/mail.servers/links/{link}", get(entry))).await
 }
 
 /// The service answering on a port of its own, its store's file, and the relations its account service holds.
@@ -248,6 +250,6 @@ async fn a_removal_names_who_removes_and_a_key() {
   assert_eq!(status, 403, "a removal names the person removing");
   let (status, _) = called(&address, reqwest::Method::DELETE, "/owners/seven", TOKEN, Some(REMOVER)).await;
   assert_eq!(status, 400);
-  let (status, _) = called(&address, reqwest::Method::DELETE, "/owners/7", "wrong", None).await;
-  assert_eq!(status, 401);
+  let (status, _) = called(&address, reqwest::Method::DELETE, "/owners/7", "wrong", Some(REMOVER)).await;
+  assert_eq!(status, 403, "a bearer the account service knows as no unit's key");
 }

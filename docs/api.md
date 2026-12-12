@@ -24,9 +24,11 @@ flowchart TD
   states its own part of it beside its answer. `cargo run --example openapi` prints the document as the
   repository keeps it.
 - **Every route, `GET /health` among them, needs `Authorization: Bearer <token>`:** the service's token,
-  `server.token`, on every route, or the console's credential, `console.token`, on the routes the screen uses
-  alone. A missing or wrong token is answered 401 `unauthorized`, and an empty one lets no caller in. The
-  console face's own routes take the console's credential alone (「The console plugin bundle」).
+  `server.token`, on every route, the console's credential, `console.token`, on the routes the screen uses
+  alone, or a unit's own key (「Who calls」). A missing bearer, or a token on a route that does not take it, is
+  answered 401 `unauthorized`, as is any other bearer where no account service is named; an empty token lets no
+  caller in. The console face's own routes take the console's credential or the console's key (「The console
+  plugin bundle」).
 - **Every route the screen uses needs `Owner-Key`,** the header bmo-ui's console plugin contract names
   (「Who checks what」): every route here but `GET /health` and, where the call is the console's own read for its
   notices, `GET /events` (「The event stream」). It is the account's id of the person the caller acts
@@ -66,6 +68,28 @@ flowchart TD
 - **The account service's system sends** present the credential the setting `system_mail.token` names, which
   reaches the system mail's routes and nothing else (「System mail」); the service's token reaches them as well.
 - **The service listens on a loopback address,** so only this machine reaches it.
+
+## Who calls
+
+A bearer that is no token is a unit's key, and the account service answers for it (`POST /callers/check`) with what
+mail's design (`relations.toml`, declared at start) gives the unit:
+
+| routes | the key's unit holds | the person |
+|---|---|---|
+| every route the screen uses | on `mail/screen:*`, `viewer` to read and `editor` to change | named by `Owner-Key` |
+| the removal of an owner or a unit | on `mail/removal:*` the same, and `act_for` on `mail/user:<id>` | named by `Owner-Key`, whose own relation the route asks |
+| the system mail | on `mail/system-mail:root` the same | none |
+| `GET /events` with `Owner-Key` | `viewer` on `mail/screen:*` | named by `Owner-Key` |
+| `GET /events` with none | `viewer` on `mail/stream:events` | none |
+| `GET /health` | `viewer` on `mail/health:root` | none |
+| the console face | `editor` on `mail/console:root` | the face's own reading of the call |
+
+- **The person** is the account id in `Owner-Key`: the unit must act for them (`act_for`) and, on the screens'
+  routes, they must hold the relation too. A key that is no account id is refused 403.
+- **A key naming no person is never the platform:** it passes only where its unit holds the object itself, and a
+  route that needs an owner still refuses it.
+- **A refusal** is 403 `forbidden`, for a key unknown to the account service or without the relation; 502
+  `upstream-failed` where the account service gives no answer.
 
 ## Keys
 
@@ -245,8 +269,8 @@ unit is its key as the account service names it, positive decimal digits; any ot
 
 The account service's sends of the platform's own mail, and of a unit's own mail signed in with that unit's secret
 (`docs/mail.md`, 「The platform's system mail」). These routes take the credential `system_mail.token` names, or the
-service's token, and no owner headers; any other bearer is refused 401 `unauthorized`, and where the setting names
-none, only the service's token reaches them.
+service's token, or a unit's key by its relation (「Who calls」), and no owner headers; where the setting names none,
+the service's token and such a key alone reach them.
 
 | Method and path | Sends | Answers |
 |---|---|---|
