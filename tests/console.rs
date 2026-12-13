@@ -171,7 +171,7 @@ async fn the_console_credential_reaches_the_screen_routes_alone() {
 
   assert_eq!(call(&address, "/health", &[("authorization", &console)]).await.0, 401);
   assert_eq!(call(&address, "/health", &[("authorization", &service_token)]).await.0, 200);
-  assert_eq!(call(&address, "/console-manifest", &[("authorization", &service_token)]).await.0, 403);
+  assert_eq!(call(&address, "/console-manifest", &[("authorization", &service_token)]).await.0, 401);
 }
 
 /// The events a service holds, read as a page with these headers: the status and the kinds that came.

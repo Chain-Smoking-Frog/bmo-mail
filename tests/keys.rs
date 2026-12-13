@@ -172,6 +172,6 @@ async fn the_consoles_key_reaches_the_face_and_no_other_units_does() {
   let service = served("keys-face").await;
 
   assert_eq!(service.status(Method::GET, "/console-manifest", KEY_WEB, None).await, 200);
-  assert_eq!(service.status(Method::GET, "/console-manifest", KEY_AGENCY, None).await, 403);
+  assert_eq!(service.status(Method::GET, "/console-manifest", KEY_AGENCY, None).await, 401);
   assert_eq!(service.status(Method::GET, "/console-manifest", CONSOLE, None).await, 200);
 }
