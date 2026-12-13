@@ -54,7 +54,7 @@ pub struct Settings {
 pub struct Server {
   /// Where the service answers, a loopback address by default.
   pub listen: SocketAddr,
-  /// The bearer token every caller presents; an empty one lets no caller in.
+  /// The service's bearer token, taken beside each unit's own key; an empty one lets no token in.
   pub token: String,
   /// The deployment's data root, where the unit's key and the other units' files stand; where empty,
   /// `BMO_DATA_DIR`, else the conventional one under the home.

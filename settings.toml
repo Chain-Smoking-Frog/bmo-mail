@@ -5,7 +5,7 @@
 [server]
 # Where the service answers, as host:port: a loopback address, so only this machine reaches it.
 listen = "127.0.0.1:3330"
-# The bearer token every caller presents. A deployment names its own.
+# The service's bearer token, taken beside each unit's own key. A deployment names its own.
 token = ""
 # The deployment's data root, where the unit's key stands (env/identity/mail.token); empty reads BMO_DATA_DIR,
 # else .local/share/bmo/data under the home.
@@ -76,7 +76,7 @@ token_file = ""
 
 [system_mail]
 # The credential the account service presents for the platform's system mail (docs/api.md, 「System mail」), given
-# itself or as its file; empty, only the service's token reaches those routes.
+# itself or as its file; empty, only the service's token and a unit's key holding mail/system-mail:root reach them.
 token = ""
 token_file = ""
 # The secret store's folder, the data root's env/, the platform's space a system mail's secret address is read

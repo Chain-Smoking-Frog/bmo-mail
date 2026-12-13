@@ -83,10 +83,11 @@ pub struct Operation {
   pub guard: Guard,
 }
 
-/// What a call needs before its route answers it.
+/// What a call needs before its route answers it. Each also takes a unit's own key the account service holds the
+/// route's relation for (`docs/api.md`, 「Who calls」).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Guard {
-  /// The service's token alone: a route the screen does not use.
+  /// The service's token and no console credential: a route the screen does not use.
   Token,
   /// The service's token or the console's credential, and an `Owner-Key`: every route the screen uses.
   Screen,

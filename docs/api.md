@@ -50,7 +50,7 @@ flowchart TD
   browser never chooses its own key. The console face holds a call carrying the console's credential to the
   manifest's role by bmo-ui's contract; the service itself reads no role. The service never reads the console's
   login accounts.
-- **The service checks its bearer token, and that the owner key is given.** It takes the key as the console's
+- **Under a token the service checks its bearer, and that the owner key is given.** It takes the key as the console's
   word, the bearer token being what makes it the console's. A caller holding a token may act for any key, so the
   service's token is the harness's alone and the console's credential the console's alone.
 - **The account service's relations decide who reaches what** (`docs/mail.md`, 「Who reaches what」). The owner
@@ -241,8 +241,8 @@ person, and a link's servers are written in their name.
 ## Removing an owner
 
 Deleting an account of the account service or an organisation unit for good takes what the service keeps of it
-(`docs/mail.md`, 「Accounts and credentials」 and 「Mail servers」). These routes take the service's token or the
-console's credential, with `Owner-Key` the person removing. An owner's removal is theirs who hold `admin` on each of
+(`docs/mail.md`, 「Accounts and credentials」 and 「Mail servers」). These routes take the service's token, the
+console's credential or a unit's key (「Who calls」), with `Owner-Key` the person removing. An owner's removal is theirs who hold `admin` on each of
 the owner's accounts and own servers, as the account service answers it for whoever governs the owner; a unit's
 is theirs who write the unit's link on the delegation chain. Anyone else is refused 403 `forbidden`. An owner or a
 unit is its key as the account service names it, positive decimal digits; any other is refused 400 `bad-request`. The owner's routes stand under `/owners`, since
@@ -692,7 +692,8 @@ schemas, so adding one changes its own file, its manifest block and its schemas 
 - **Its settings** are the deployment's: the defaults built into the binary, then the data root's
   `env/mail.toml`, the file each release links as `settings.local.toml`, the data root read from the record's
   variable `BMO_DATA_DIR`. A relative path there is read from the data root's `env/`. The address and token it
-  calls its own routes with are the settings' `server.listen` and `server.token`, and the receiver is the
+  calls its own routes with are the settings' `server.listen` and `server.token`, the tool host's key going first
+  (「What the service reaches」), and the receiver is the
   settings' `receiver`. A call whose record names no data root, or whose settings do not read, is refused
   saying so.
 - **The answer** is the route's own object, field for field, as structured content, beside lines a person reads
@@ -756,12 +757,12 @@ schemas, so adding one changes its own file, its manifest block and its schemas 
 
 | Reached | How |
 |---|---|
-| this service | its routes, at `http://` and the settings' `server.listen`, under the settings' `server.token`, with `Owner-Key` the acting account's id |
+| this service | its routes, at `http://` and the settings' `server.listen`, under the tool host's key and, where that is refused or none stands, the settings' `server.token`, with `Owner-Key` the acting account's id |
 | the account service | `POST /relations/check`, under the settings' `account_service` token, whether the acting person holds `editor` on `mail/machine:files`, for an entry taking a path |
 | the receiver | `GET /acting-account?supervisor=`, with the session's own holder, for the account that supervisor acts as and whose words the turn it is answering holds; `GET /chat/accounts/{account}?via=outlook` for the node that account chose for Outlook, 404 where it chose none |
 | agency | `GET /person-nodes` for the acting account's record marked `own`, where it chose no node for Outlook |
-| the node service | `POST /nodes/{nodeName}/runs`, as the caller `bmo-mail` with the token of its own, the command in `powershell`, the day's bounds handed as variables |
-| an optional page-token service | `POST /page-tokens`, as its caller with the token of its own, for the account and the scopes `Mail.ReadBasic`, `Mail.Read` and `Mail.ReadWrite` |
+| the node service | `POST /nodes/{nodeName}/runs`, under mail's own key and, where that is refused or none stands, as the caller `bmo-mail` with the token of its own, the command in `powershell`, the day's bounds handed as variables |
+| an optional page-token service | `POST /page-tokens`, under mail's own key and, where that is refused or none stands, as its caller with the token of its own, for the account and the scopes `Mail.ReadBasic`, `Mail.Read` and `Mail.ReadWrite` |
 | Microsoft Graph | the messages of the person's `sentitems` folder sent within the day, with the page token |
 
 ## What the service reaches
@@ -822,7 +823,7 @@ the settings folder.
 | Table | Key | What it is | Default |
 |---|---|---|---|
 | `server` | `listen` | where the service answers, as `host:port`, a loopback address | `127.0.0.1:3330` |
-| `server` | `token` | the bearer token every caller presents | none |
+| `server` | `token` | the service's bearer token, taken beside each unit's own key | none |
 | `store` | `path` | the SQLite file of 「The store」 | `mail.db` |
 | `accounts` | `file` | the accounts file imported once (`docs/mail.md`, 「The accounts file, imported once」) | none: nothing is imported |
 | `secrets` | `key_file` | the key file account secrets are sealed with: 32 random bytes as base64 on one line | none: no account is kept |
@@ -837,7 +838,7 @@ the settings folder.
 | `agency` | `token_file` | the file holding the token the tool presents to agency | none |
 | `receiver` | `address`, `token_file` | the receiver, which the hosted tool asks for the account the caller's supervisor acts as and the node it chose for Outlook | none: the tool reads no one's mail |
 | `account_service` | `address`, `token_file` | the account service, which the service and the hosted tool ask who reaches what (「Who checks what」), the service asks for its servers' delegation chain (「Servers」) and declares Outlook to | none: no account or server is reached, no path of this machine is opened, and Outlook is not offered a node choice |
-| `system_mail` | `token`, `token_file` | the credential the account service presents for the platform's system mail (「System mail」) | none: only the service's token reaches the system mail's routes |
+| `system_mail` | `token`, `token_file` | the credential the account service presents for the platform's system mail (「System mail」) | none: only the service's token and a unit's key holding `mail/system-mail:root` reach the system mail's routes |
 | `system_mail` | `secrets_dir` | the secret store's folder, the data root's `env/`, the platform's space a system mail's secret address is read under, each unit's space standing in `units/` below it | none: a system mail that names a secret is refused |
 | `node` | `address` | the node service's address, where the hosted tool makes its runs | none: the Outlook road does not stand |
 | `node` | `token_file` | the file holding the token the node service's configuration gives the caller `bmo-mail` | none |

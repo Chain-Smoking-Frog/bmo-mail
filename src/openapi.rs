@@ -258,7 +258,7 @@ pub fn openapi() -> Value {
         "bearer": {
           "type": "http",
           "scheme": "bearer",
-          "description": "The service's token, from the caller's own configuration.",
+          "description": "The service's token, from the caller's own configuration, or a unit's own key the account service holds the route's relation for (docs/api.md, Who calls).",
         },
       },
     },

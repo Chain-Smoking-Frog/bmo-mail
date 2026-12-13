@@ -815,7 +815,8 @@ export interface components {
             id: string;
             accountName: string;
             kind: components["schemas"]["DraftKind"];
-            from: components["schemas"]["Mailbox"];
+            /** @description Who it is from; null where the saved draft names no sender, and it cannot be sent until it does. */
+            from?: components["schemas"]["Mailbox"] | null;
             to: components["schemas"]["Mailbox"][];
             cc: components["schemas"]["Mailbox"][];
             bcc: components["schemas"]["Mailbox"][];

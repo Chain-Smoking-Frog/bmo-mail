@@ -2098,6 +2098,7 @@
           "bad-request",
           "not-found",
           "no-recipients",
+          "no-from",
           "send-too-late",
           "failed",
           "upstream-failed",
@@ -4015,7 +4016,15 @@
             "$ref": "#/components/schemas/DraftKind"
           },
           "from": {
-            "$ref": "#/components/schemas/Mailbox"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Mailbox"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who it is from; null where the saved draft names no sender, and it cannot be sent until it does."
           },
           "to": {
             "type": "array",
@@ -4079,7 +4088,6 @@
           "id",
           "accountName",
           "kind",
-          "from",
           "to",
           "cc",
           "bcc",
@@ -5953,7 +5961,7 @@
       "bearer": {
         "type": "http",
         "scheme": "bearer",
-        "description": "The service's token, from the caller's own configuration."
+        "description": "The service's token, from the caller's own configuration, or a unit's own key the account service holds the route's relation for (docs/api.md, Who calls)."
       }
     }
   },

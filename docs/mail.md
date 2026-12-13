@@ -901,7 +901,7 @@ flowchart TD
   Tool -->|"whose account; the node chosen for Outlook"| Receiver[the receiver]
   Tool -->|"else the person's own machine"| Agency[agency]
   Service["the service, as it starts"] -->|"Outlook, a service read on a node"| AccountService[the account service]
-  Tool -->|"a run, as the caller bmo-mail"| Node[the node service]
+  Tool -->|"a run, under mail's key, else as the caller bmo-mail"| Node[the node service]
   Node -->|the hub| PC["the person's PC: the running Outlook"]
   Tool -->|"a page token, for the account"| Tokens[page-token service]
   Tool -->|"the person's token"| Graph[Microsoft Graph]
@@ -933,9 +933,9 @@ flowchart TD
   token name the account the caller acts for, the owner's own account for the deployment's own callers.
 - **Two roads, tried in order.** The road, where Outlook does not stand, is Graph: a road that does not stand hands the read to the next, and the answer names
   the road it came from. Where neither stands, the call is refused with each road's reason.
-  1. **Outlook on the machine.** A command runs on the node through the node service's runs route, made as
-     the caller `bmo-mail` for the account, so the node service judges again that the node lets `bmo-mail`
-     run there and that the node is the account's own. The command attaches to a classic Outlook that is
+  1. **Outlook on the machine.** A command runs on the node through the node service's runs route, made under
+     mail's own key for the account and, where that is refused or none stands, as the caller `bmo-mail`, so the
+     node service judges again that mail may run there and that the node is the account's own. The command attaches to a classic Outlook that is
      already running, through the object it registers for other programs, and never starts one: where no
      Outlook runs, or the running one cannot be attached to, it says so and the machine is left as it was.
      Attached, it walks the default mailbox's sent folder newest first, from the day's end back to its start,
@@ -952,8 +952,8 @@ flowchart TD
 - **Nothing is kept.** The answer goes to the caller alone: no store row, event or log line carries a
   subject, a name or an address, and a refusal names the account and the node, never a message.
 - **What the machine needs:** classic Outlook running and signed in, or a page token the page-token service lends for the person;
-  and the node's callers naming `bmo-mail`
-  (the node service's `docs/nodes.md`, 「A node's callers」). Outlook's guard over a program reading
+  and, for a run made under the caller's
+  token, the node's callers naming `bmo-mail` (the node service's `docs/nodes.md`, 「A node's callers」). Outlook's guard over a program reading
   addresses is the machine's own setting: where it would ask the person, the command waits on that question
   until the hub's ceiling ends it, and the read goes on to Graph.
 
