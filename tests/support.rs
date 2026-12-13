@@ -103,11 +103,14 @@ async fn callers_check(State(stood): State<Stood>, Json(body): Json<Value>) -> R
     let unit = format!("service:{namespace}");
     let own = object.split_once('/').map_or("", |(own, _)| own);
 
-    stood.gives(&unit, relation, object)
-      && body["for"].as_str().is_none_or(|person| {
+    // As the account service answers: with a person, the unit's own line on the object is not read.
+    match body["for"].as_str() {
+      None => stood.gives(&unit, relation, object),
+      Some(person) => {
         stood.gives(&unit, "act_for", &format!("{own}/user:*"))
           && (stood.gives(person, relation, object) || stood.gives("user:*", relation, object))
-      })
+      }
+    }
   });
 
   Json(json!({ "caller": namespace, "holds": held })).into_response()

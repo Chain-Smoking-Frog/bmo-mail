@@ -63,7 +63,18 @@ async fn hold(
   object: &str,
   acting_for: Option<&str>,
 ) -> Result<(), Refused> {
-  if standing.relations.caller_holds(key, relation, object, acting_for).await? {
+  let asked = |person| standing.relations.caller_holds(key, relation, object, person);
+  let held = match acting_for {
+    None => asked(None).await?,
+    // The person's own check never reads the unit's line, so the unit's is asked beside it.
+    Some(person) => {
+      let (own, theirs) = tokio::join!(asked(None), asked(Some(person)));
+
+      own? && theirs?
+    }
+  };
+
+  if held {
     Ok(())
   } else {
     Err(refused(&format!("the call's key does not hold {relation} on {object}")))

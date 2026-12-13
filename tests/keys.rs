@@ -130,6 +130,21 @@ async fn each_unit_reaches_its_own_routes_alone() {
 }
 
 #[tokio::test]
+async fn acting_for_a_person_opens_no_route_the_unit_holds_no_line_on() {
+  let service = served("keys-own-line").await;
+
+  service
+    .accounts
+    .relations
+    .lock()
+    .unwrap()
+    .grant("service:other", "act_for", "mail/user:*");
+
+  assert_eq!(service.status(Method::GET, "/accounts", KEY_OTHER, Some(OWNER)).await, 403);
+  assert_eq!(service.status(Method::GET, "/events", KEY_OTHER, Some(OWNER)).await, 403);
+}
+
+#[tokio::test]
 async fn a_key_naming_no_person_is_never_the_platform() {
   let service = served("keys-nobody").await;
 
