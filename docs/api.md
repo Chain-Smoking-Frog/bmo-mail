@@ -52,7 +52,8 @@ flowchart TD
   login accounts.
 - **Under a token the service checks its bearer, and that the owner key is given.** It takes the key as the console's
   word, the bearer token being what makes it the console's. A caller holding a token may act for any key, so the
-  service's token is the harness's alone and the console's credential the console's alone.
+  service's token is the harness's, and the hosted tool's where agency's key is refused, and the console's
+  credential the console's alone.
 - **The account service's relations decide who reaches what** (`docs/mail.md`, 「Who reaches what」). The owner
   key is read as the account's id, the whole number the account service names a person by; a key that is not one
   holds nothing. Every mail account and every own server is an object of the relations, and a person reaches one
