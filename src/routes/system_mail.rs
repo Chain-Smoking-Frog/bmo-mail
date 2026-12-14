@@ -1,6 +1,7 @@
 //! The platform's system mail (`docs/api.md`, 「System mail」): the account service's sends of the platform's own
-//! mail, under a credential of its own. A send names the platform's outgoing server, the sender, the address of the
-//! secret it signs in with, the recipient and the words; the mail goes at once and nothing of it is kept.
+//! mail, under the console's key or a credential of its own. A send names the platform's outgoing server, the
+//! sender, the address of the secret it signs in with, the recipient and the words; the mail goes at once and
+//! nothing of it is kept.
 
 use std::path::{Path, PathBuf};
 

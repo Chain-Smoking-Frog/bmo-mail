@@ -22,7 +22,7 @@ pub struct PageToken {
   pub token: String,
 }
 
-/// The page token road, reached with this service's own caller token.
+/// The page token road, reached under this service's own key, or its caller token where the key is refused.
 pub struct PageTokens(Reach);
 
 impl PageTokens {

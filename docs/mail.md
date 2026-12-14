@@ -283,9 +283,9 @@ platform's own mail」); this service only hands it to the server.
   and its outgoing server is one of the platform's own server records, never a company's, a unit's or a person's.
   This service holds to that at every send: a send naming any server but one of the platform's outgoing servers
   is refused.
-- **The account service asks this service, under a credential of its own,** the one the setting
-  `system_mail.token` names (`docs/api.md`, 「System mail」): the outgoing servers it may choose from, which are
-  the platform's alone, and one send at a time.
+- **The account service asks this service under its own key** and, where that is refused, under the credential
+  the setting `system_mail.token` names (`docs/api.md`, 「System mail」): the outgoing servers it may choose from,
+  which are the platform's alone, and one send at a time.
 - **A send names everything it goes with:** the platform's outgoing server, the sender's address and name, the
   address of the secret it signs in with, the recipient, the subject, the text and the HTML, and the kind of mail
   it is. Nothing of it is kept: the service keeps no copy, no row and no event, and its log names the kind and
@@ -944,7 +944,8 @@ flowchart TD
      a bcc. The answer comes back compressed and encoded as plain characters, so a day of many messages fits
      the hub's ceiling on a command's output and no code page bends a subject.
   2. **Microsoft Graph with the person's page token.** An optional page-token service, where the settings name one, hands over a
-     Graph access token for the person, for one of the scopes that read mail, asked with the caller token that road gives this service. The tool asks Graph for the messages
+     Graph access token for the person, for one of the scopes that read mail, asked under this service's own key and,
+     where that is refused, the caller token that road gives this service. The tool asks Graph for the messages
      of the person's own sent items folder sent within the day, reading the same fields, and follows Graph's
      pages to the last. The token serves this read alone: it is kept nowhere and written nowhere.
 - **The day** is a calendar date in the time zone the setting `wording.time_zone` names, today where none is

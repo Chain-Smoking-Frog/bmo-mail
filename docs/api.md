@@ -65,8 +65,9 @@ flowchart TD
 - **No setting names a person.** The accounts imported from the accounts file are filed under the owner the file
   itself names (`docs/mail.md`, 「The accounts file, imported once」), and the harness plugin acts for the key it is
   started with (「The harness plugin」); either is an owner key like any other, and no route turns on it.
-- **The account service's system sends** present the credential the setting `system_mail.token` names, which
-  reaches the system mail's routes and nothing else (「System mail」); the service's token reaches them as well.
+- **The account service's system sends** go under the console's key and, where that is refused, under the
+  credential the setting `system_mail.token` names, which reaches the system mail's routes and nothing else
+  (「System mail」); the service's token reaches them as well.
 - **The service listens on a loopback address,** so only this machine reaches it.
 
 ## Who calls
@@ -510,8 +511,9 @@ collections again. An idle stream carries a comment line every fifteen seconds. 
 stops, and the reader resumes with `Last-Event-ID` once it stands again.
 
 The stream is the one route the screen uses that takes a call with no `Owner-Key`, and it stands outside the console
-face. A call with no key, made with the console's credential or the service's token, is the console's own read for its
-notices; the service asks the account service whether `system:root` holds `viewer` on the object
+face. A call naming no owner key, made with the console's credential, the service's token or a unit's key holding
+`viewer` on `mail/stream:events`, is the console's own read for its notices; the service asks the account service
+whether `system:root` holds `viewer` on the object
 `mail/stream:events` and, where it does, sends every event, narrowed by nothing but `kinds` and `accountName`: a
 service-token read with no key is given every event the same way once the relation stands. Where the account service
 says it does not, does not answer or is not named in the settings, the call is refused 403 `forbidden`; so is a read
