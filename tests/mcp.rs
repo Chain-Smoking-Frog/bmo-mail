@@ -19,8 +19,9 @@ fn assert_only_used_definitions(schema: &Value, what: &str) {
       let name = reference
         .strip_prefix("#/$defs/")
         .unwrap_or_else(|| panic!("{what}: {reference} is not a definition of the schema"));
-      let definition =
-        definitions.get(name).unwrap_or_else(|| panic!("{what}: {name} is referred to but not defined"));
+      let definition = definitions
+        .get(name)
+        .unwrap_or_else(|| panic!("{what}: {name} is referred to but not defined"));
       if !reached.iter().any(|known| known == name) {
         reached.push(name.to_owned());
         pending.push(definition.clone());
@@ -30,7 +31,11 @@ fn assert_only_used_definitions(schema: &Value, what: &str) {
   let mut defined: Vec<&String> = definitions.keys().collect();
   defined.sort();
   reached.sort();
-  assert_eq!(defined, reached.iter().collect::<Vec<_>>(), "{what}: its definitions are not exactly the ones it uses");
+  assert_eq!(
+    defined,
+    reached.iter().collect::<Vec<_>>(),
+    "{what}: its definitions are not exactly the ones it uses"
+  );
 }
 
 fn collect_references(value: &Value, found: &mut Vec<String>) {
@@ -53,7 +58,8 @@ fn every_listed_schema_carries_exactly_the_definitions_it_uses() {
   assert!(!listed.is_empty(), "the server lists no tool");
   for tool in listed {
     let input = Value::Object(tool.input_schema.as_ref().clone());
-    let output = Value::Object(tool.output_schema.expect("a listed tool has an output schema").as_ref().clone());
+    let output =
+      Value::Object(tool.output_schema.expect("a listed tool has an output schema").as_ref().clone());
 
     assert_only_used_definitions(&input, &format!("{} input", tool.name));
     assert_only_used_definitions(&output, &format!("{} output", tool.name));
