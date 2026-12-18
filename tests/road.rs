@@ -9,7 +9,7 @@ use axum::Router;
 use axum::routing::get;
 use bmo_mail::clients::receiver::Receiver;
 use bmo_mail::settings::Upstream;
-use serde_json::json;
+use receiver_client::ActingAccount;
 use std::path::PathBuf;
 
 /// The accounts the stand-ins give, which say the road a call took.
@@ -20,7 +20,15 @@ const SOCKET: i64 = 2;
 fn answered_on(road: i64) -> Router {
   Router::new().route(
     "/acting-account",
-    get(move || async move { axum::Json(json!({ "account": road, "administrator": false })) }),
+    get(move || async move {
+      axum::Json(ActingAccount {
+        supervisor: None,
+        account: road,
+        administrator: false,
+        personal_round: None,
+        folders: None,
+      })
+    }),
   )
 }
 
