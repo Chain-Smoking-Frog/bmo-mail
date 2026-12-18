@@ -8,6 +8,7 @@ mod declared;
 mod drafts;
 mod import;
 mod keys;
+mod mcp;
 mod pop3;
 mod relations;
 mod removal;
