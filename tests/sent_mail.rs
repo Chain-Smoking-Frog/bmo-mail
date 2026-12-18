@@ -22,6 +22,7 @@ use bmo_mail::tool::answer;
 use chrono::{DateTime, Utc};
 use flate2::Compression;
 use flate2::write::GzEncoder;
+use receiver_client::ActingAccount;
 use serde_json::{Value, json};
 
 const AGENCY_TOKEN: &str = "agency-test-token";
@@ -110,11 +111,13 @@ async fn acting_account(
     .push((supervisor.clone(), bearer(&headers)));
 
   let acts_as = |account: i64| {
-    axum::Json(json!({
-      "supervisor": supervisor.clone(),
-      "account": account,
-      "personalTurn": true,
-    }))
+    axum::Json(ActingAccount {
+      supervisor: Some(supervisor.clone()),
+      account,
+      administrator: false,
+      personal_round: Some(true),
+      folders: None,
+    })
     .into_response()
   };
 

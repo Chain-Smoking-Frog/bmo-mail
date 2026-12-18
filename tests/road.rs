@@ -12,13 +12,20 @@ use bmo_mail::settings::Upstream;
 use serde_json::json;
 use std::path::PathBuf;
 
+/// The accounts the stand-ins give, which say the road a call took.
+const ADDRESS: i64 = 1;
+const SOCKET: i64 = 2;
+
 /// A stand-in unit, answering the receiver's read with the road it was reached by.
-fn answered_on(road: &'static str) -> Router {
-  Router::new().route("/acting-account", get(move || async move { axum::Json(json!({ "account": road })) }))
+fn answered_on(road: i64) -> Router {
+  Router::new().route(
+    "/acting-account",
+    get(move || async move { axum::Json(json!({ "account": road, "administrator": false })) }),
+  )
 }
 
 /// The road the stand-in named, which its answer carries as the account it gave.
-async fn road_a_call_took(base: &str) -> String {
+async fn road_a_call_took(base: &str) -> i64 {
   let upstream = Upstream {
     address: base.to_owned(),
     token: "unit-token".to_owned(),
@@ -42,12 +49,12 @@ async fn a_call_to_a_unit_with_a_socket_beside_its_port_is_answered_on_that_sock
   // The road is answered by the listener and the path kept by its standing: the test serves on the
   // one and clears the other once its own assertion has run.
   let (on_socket, standing) = held.into_parts();
-  let over_address = tokio::spawn(async move { axum::serve(listener, answered_on("address")).await });
-  let over_socket = tokio::spawn(async move { axum::serve(on_socket, answered_on("socket")).await });
+  let over_address = tokio::spawn(async move { axum::serve(listener, answered_on(ADDRESS)).await });
+  let over_socket = tokio::spawn(async move { axum::serve(on_socket, answered_on(SOCKET)).await });
 
   let said = road_a_call_took(&base).await;
 
-  assert_eq!(said, "socket", "the call reached the unit by its socket");
+  assert_eq!(said, SOCKET, "the call reached the unit by its socket");
   over_address.abort();
   over_socket.abort();
   drop(standing);
@@ -60,10 +67,10 @@ async fn a_call_to_a_unit_with_no_socket_beside_its_port_is_answered_on_its_addr
   if let Some(standing) = bmo_app_transport::path_for(&base) {
     let _ = std::fs::remove_file(standing);
   }
-  let over_address = tokio::spawn(async move { axum::serve(listener, answered_on("address")).await });
+  let over_address = tokio::spawn(async move { axum::serve(listener, answered_on(ADDRESS)).await });
 
   let said = road_a_call_took(&base).await;
 
-  assert_eq!(said, "address", "with no socket the address carries the call");
+  assert_eq!(said, ADDRESS, "with no socket the address carries the call");
   over_address.abort();
 }

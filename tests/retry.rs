@@ -57,6 +57,7 @@ fn answered(seen: &Seen, path: &str, headers: &HeaderMap, takes_keys: bool) -> R
     "allowed": [true],
     "items": [],
     "account": 7,
+    "administrator": false,
     "exitCode": 0,
     "stdout": "",
     "stderr": "",
@@ -93,7 +94,7 @@ async fn roads(address: &str) {
   assert_eq!(account_service.check(&[relation]).await.expect("the checks are answered"), [true]);
 
   let receiver = Receiver::new(&upstream).expect("the receiver is named").keyed(host(), own());
-  assert_eq!(receiver.acting_for("u7").await.expect("the account is answered").account, "7");
+  assert_eq!(receiver.acting_for("u7").await.expect("the account is answered").account, 7);
   assert_eq!(
     receiver.chosen_node("7", "outlook").await.expect("the node is answered").as_deref(),
     Some("pc")

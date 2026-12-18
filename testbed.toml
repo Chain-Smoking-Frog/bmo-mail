@@ -29,7 +29,7 @@ personal_data_allowed = ["dev@ahas.io"]
 # The debt of Korean left in a code file; a file it does not name is allowed none.
 korean_ledger = "korean-ledger.json"
 # The base library the service crate takes by a path beside this checkout.
-base_libraries = ["bmo-app-service", "bmo-app-transport", "bmo-chat", "bmo-chat-client", "bmo-console-face", "bmo-ui", "bmo-text"]
+base_libraries = ["bmo-app-service", "bmo-app-transport", "bmo-chat", "bmo-chat-client", "bmo-console-face", "bmo-ui", "bmo-text", "receiver-client"]
 
 # The repository whose root holds the shared versions the manifests and the lock hold to.
 [check.shared_versions]

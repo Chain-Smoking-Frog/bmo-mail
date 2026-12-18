@@ -22,6 +22,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use bmo_mail::tool::{answer, entries, entry_faults, full_name, held};
 use chrono::{DateTime, TimeZone, Utc};
+use receiver_client::ActingAccount;
 use serde_json::{Value, json};
 
 use crate::accounts::{keep_account, scratch, service};
@@ -85,7 +86,7 @@ impl Paths {
   }
 }
 
-/// What the receiver answers as `personalTurn`, where it answers it at all.
+/// What the receiver answers as `personalRound`, where it answers it at all.
 #[derive(Clone, Copy)]
 enum Turn {
   /// Every word of the turn is the acting person's own.
@@ -154,21 +155,27 @@ async fn acting_account(
     .acting
     .push((supervisor.clone(), bearer(&headers)));
 
-  let account = match supervisor.as_str() {
-    "u60" | "u61" | "u62" => supervisor.trim_start_matches('u').to_owned(),
+  let account: i64 = match supervisor.as_str() {
+    "u60" | "u61" | "u62" => {
+      supervisor.trim_start_matches('u').parse().expect("the name carries its account")
+    }
     // The platform's own BMO: registered, with no owner account of its own.
     "bmo" => return refused(StatusCode::CONFLICT, "no-owner-account"),
     // A supervisor agency files under an organisation unit instead of an account.
     "unit-12" => return refused(StatusCode::CONFLICT, "units-supervisor"),
     _ => return refused(StatusCode::NOT_FOUND, "unknown-supervisor"),
   };
-  let mut answer = json!({ "supervisor": supervisor, "account": account });
-
-  match turn {
-    Turn::Own => answer["personalTurn"] = json!(true),
-    Turn::Mixed => answer["personalTurn"] = json!(false),
-    Turn::Unasked => {}
-  }
+  let answer = ActingAccount {
+    supervisor: Some(supervisor.clone()),
+    account,
+    administrator: false,
+    personal_round: match turn {
+      Turn::Own => Some(true),
+      Turn::Mixed => Some(false),
+      Turn::Unasked => None,
+    },
+    folders: None,
+  };
 
   axum::Json(answer).into_response()
 }

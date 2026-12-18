@@ -31,9 +31,9 @@ pub async fn decide(settings: &Settings, supervisor: &str) -> Result<Person, Str
     other => asked(other),
   })?;
 
-  match acting.personal_turn {
+  match acting.personal_round {
     Some(true) => Ok(Person {
-      account: acting.account,
+      account: acting.account.to_string(),
     }),
     Some(false) => Err(format!(
       "{supervisor} is answering a turn whose words are not all its own person's: a mail entry reads and \

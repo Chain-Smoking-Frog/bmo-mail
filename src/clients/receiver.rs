@@ -3,37 +3,21 @@
 //! (the receiver's `docs/api.md`, 「Supervisors」); and the node a person chose to read a service on, the same
 //! choice a chat service reads its accounts by (the receiver's `docs/api.md`, 「The chat services」).
 
+use receiver_client::ActingAccount;
 use serde::Deserialize;
-use serde_json::Value;
 
-use super::{Failure, Reach, account_id};
+use super::{Failure, Reach};
 use crate::client::segment;
 use crate::settings::Upstream;
 
 /// The unit's name in a sentence.
 const NAME: &str = "the receiver";
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Told {
-  account: Value,
-  personal_turn: Option<bool>,
-}
-
 /// A person's account on a service as the receiver answers it: the way it is read, and the node it is read on.
 #[derive(Deserialize)]
 struct SetAccount {
   mode: String,
   node: Option<String>,
-}
-
-/// The account a supervisor stands for, and whose words the turn it is answering holds.
-pub struct Acting {
-  /// The account's id written out: the owner key it gives this service.
-  pub account: String,
-  /// Whether every word of the turn the supervisor is answering is that person's own. `None` where the
-  /// receiver answered no such thing, which stands for false: nothing is personal until it is said.
-  pub personal_turn: Option<bool>,
 }
 
 /// The receiver's supervisor routes: the acting account, which the tool host's key asks, and a person's chosen
@@ -64,15 +48,8 @@ impl Receiver {
   /// What `supervisor` is to act as: its own owner account, never another's, beside the reading of the turn it
   /// is answering. Refused where the receiver knows no supervisor of that name, or where agency registers that
   /// supervisor under an organisation unit or no owner at all.
-  pub async fn acting_for(&self, supervisor: &str) -> Result<Acting, Failure> {
-    let told: Told = self.acting.get_queried("/acting-account", &[("supervisor", supervisor)]).await?;
-
-    Ok(Acting {
-      account: account_id(&told.account).ok_or_else(|| {
-        Failure::Unreadable(format!("{NAME} answered no account for supervisor {supervisor}"))
-      })?,
-      personal_turn: told.personal_turn,
-    })
+  pub async fn acting_for(&self, supervisor: &str) -> Result<ActingAccount, Failure> {
+    self.acting.get_queried("/acting-account", &[("supervisor", supervisor)]).await
   }
 
   /// The node `account` chose to read the service `via` on, as their messenger accounts are chosen; none where

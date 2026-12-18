@@ -77,6 +77,8 @@ rand = "0.9.2"
 # An account's secrets sealed at rest with AES-256-GCM, each under a fresh random nonce. The same crate the TLS
 # connections already run on.
 ring = "0.17.14"
+# The receiver's own type for its acting-account answer, so the name it reads is the receiver's.
+receiver-client = { path = "../receiver/crates/receiver-client" }
 # The search box's words, a search's day, and a subject's reply prefixes.
 regex = "1.13.1"
 # The client's calls, the health command asking the service, and a sender's logo fetched over HTTPS.
