@@ -27,7 +27,7 @@ use crate::mail::{Draft, MailAddress, MailFolder, MailFolderState, MailMessage, 
 use crate::routes::downloads::Disposition;
 use crate::routes::requests::{Asked, MailFault};
 use crate::rules::{RulesRun, run_rules_over_folder};
-use crate::wire::{AccountKind, FieldKind, Fields, KindServers, MessageQuery, Protocol, SignIn};
+use crate::wire::{AccountKind, FieldKind, KindServers, MessageQuery, Protocol, SignIn};
 use crate::wording::Wording;
 use crate::writing::drafts::{discard_draft, draft_named, find_draft, save_and_open};
 use crate::writing::receipts::send_receipt;

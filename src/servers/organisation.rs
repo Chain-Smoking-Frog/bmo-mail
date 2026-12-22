@@ -193,11 +193,6 @@ impl Organisation {
     }
   }
 
-  /// Whether the settings name an account service.
-  pub fn named(&self) -> bool {
-    self.account_service.is_some()
-  }
-
   /// The chain asked with the token as its file holds it now; none where the settings name no account service.
   fn chain(&self) -> Result<Option<Chain>, MailFault> {
     let Some(account_service) = &self.account_service else {

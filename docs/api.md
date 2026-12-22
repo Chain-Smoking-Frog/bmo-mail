@@ -598,8 +598,8 @@ neither wait gives up.
 
 ## The client
 
-`bmo_mail::client`, in the repository's crate: one method for each route, sending and reading the bodies the
-OpenAPI document states, and a refusal read back as its status, `code` and `error`. It carries the contract
+`bmo_mail::client`, in the repository's crate: a method for each route its callers reach, sending and reading
+the bodies the OpenAPI document states, and a refusal read back as its status, `code` and `error`. It carries the contract
 and no caller's policy: it acts for the owner key it is given, and sends it on every call. A call
 waits for the service's answer, and ends on it or on the connection refused or broken. The
 console plugin bundle reads the same bodies through the TypeScript types generated from `docs/openapi.json` into

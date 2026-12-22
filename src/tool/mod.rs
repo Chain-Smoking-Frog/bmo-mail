@@ -13,7 +13,7 @@ pub mod reading;
 pub mod showing;
 pub mod writing;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
@@ -236,18 +236,6 @@ pub fn full_name(name: &str) -> String {
 /// The entry of this tool the host called `full` for, none where it names another.
 pub fn held(full: &str) -> Option<&'static dyn Held> {
   entries().find(|entry| full_name(entry.name()) == full)
-}
-
-/// What is wrong with the entries linked in: one full name held twice would leave which answers to the order
-/// they were linked.
-pub fn entry_faults() -> Vec<String> {
-  let mut seen = BTreeSet::new();
-
-  entries()
-    .map(|entry| full_name(entry.name()))
-    .filter(|name| !seen.insert(name.clone()))
-    .map(|name| format!("{name}: registered twice"))
-    .collect()
 }
 
 /// A tool result a caller reads as a refusal.

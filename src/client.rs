@@ -1,6 +1,6 @@
-//! The service's client (`docs/api.md`, 「The client」): one method for each route, sending and reading the
-//! bodies `docs/openapi.json` states, and a refusal read back as its status, code and sentence. It carries the
-//! contract and no caller's policy.
+//! The service's client (`docs/api.md`, 「The client」): a method for each route its callers reach,
+//! sending and reading the bodies `docs/openapi.json` states, and a refusal read back as its status, code and
+//! sentence. It carries the contract and no caller's policy.
 
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use reqwest::{Method, RequestBuilder, Response};
@@ -9,11 +9,10 @@ use serde::de::DeserializeOwned;
 
 use crate::clients::under_key;
 use crate::wire::{
-  Account, AccountKind, AccountPatch, Address, AddressQuery, Authorization, Draft, DraftPatch, Event,
-  EventQuery, Folder, FolderPatch, Health, Label, ListQuery, Message, MessagePatch, MessageQuery,
-  NewAccount, NewAttachment, NewAuthorization, NewDraft, NewLabel, NewReceipt, NewRule, NewRuleRun,
-  NewSend, Page, Receipt, Rule, RulePatch, RuleRun, Send, Settings, SettingsPatch, Summary, Thread,
-  ThreadQuery, WireError,
+  Account, AccountKind, AccountPatch, Authorization, Draft, DraftPatch, Event, EventQuery, Folder, Health,
+  Label, ListQuery, Message, MessagePatch, MessageQuery, NewAccount, NewAttachment, NewAuthorization,
+  NewDraft, NewLabel, NewReceipt, NewRule, NewRuleRun, NewSend, Page, Receipt, Rule, RuleRun, Send,
+  Settings, Summary, Thread, ThreadQuery, WireError,
 };
 use crate::wire::{
   NewServer, NewServerTest, NewSystemMail, OutgoingServers, Server, ServerPatch, ServerQuery, ServerTest,
@@ -284,13 +283,6 @@ impl MailClient {
     self.get(&format!("{}/folders", Self::account(account)), query).await
   }
 
-  /// `PATCH /accounts/{accountName}/folders/{folderName}`.
-  pub async fn change_folder(&self, account: &str, folder: &str, patch: &FolderPatch) -> Called<Folder> {
-    let path = format!("{}/folders/{}", Self::account(account), segment(folder));
-
-    self.with_body(Method::PATCH, &path, patch).await
-  }
-
   /// `GET /accounts/{accountName}/messages`.
   pub async fn messages(&self, account: &str, query: &MessageQuery) -> Called<Page<Message>> {
     self.get(&format!("{}/messages", Self::account(account)), query).await
@@ -354,11 +346,6 @@ impl MailClient {
     self.delete(&format!("{}/labels/{}", Self::account(account), segment(label))).await
   }
 
-  /// `GET /accounts/{accountName}/addresses`.
-  pub async fn addresses(&self, account: &str, query: &AddressQuery) -> Called<Page<Address>> {
-    self.get(&format!("{}/addresses", Self::account(account)), query).await
-  }
-
   /// `POST /accounts/{accountName}/drafts`.
   pub async fn create_draft(&self, account: &str, draft: &NewDraft) -> Called<Draft> {
     self.with_body(Method::POST, &format!("{}/drafts", Self::account(account)), draft).await
@@ -376,11 +363,6 @@ impl MailClient {
   /// `PATCH /accounts/{accountName}/drafts/{draftId}`.
   pub async fn change_draft(&self, account: &str, draft: &str, patch: &DraftPatch) -> Called<Draft> {
     self.with_body(Method::PATCH, &Self::draft_path(account, draft), patch).await
-  }
-
-  /// `DELETE /accounts/{accountName}/drafts/{draftId}`.
-  pub async fn delete_draft(&self, account: &str, draft: &str) -> Called<()> {
-    self.delete(&Self::draft_path(account, draft)).await
   }
 
   /// `POST /accounts/{accountName}/drafts/{draftId}/attachments`.
@@ -412,26 +394,9 @@ impl MailClient {
       .await
   }
 
-  /// `GET /accounts/{accountName}/rules`.
-  pub async fn rules(&self, account: &str, query: &ListQuery) -> Called<Page<Rule>> {
-    self.get(&format!("{}/rules", Self::account(account)), query).await
-  }
-
   /// `POST /accounts/{accountName}/rules`.
   pub async fn create_rule(&self, account: &str, rule: &NewRule) -> Called<Rule> {
     self.with_body(Method::POST, &format!("{}/rules", Self::account(account)), rule).await
-  }
-
-  /// `PATCH /accounts/{accountName}/rules/{ruleId}`.
-  pub async fn change_rule(&self, account: &str, rule: i64, patch: &RulePatch) -> Called<Rule> {
-    self
-      .with_body(Method::PATCH, &format!("{}/rules/{rule}", Self::account(account)), patch)
-      .await
-  }
-
-  /// `DELETE /accounts/{accountName}/rules/{ruleId}`.
-  pub async fn delete_rule(&self, account: &str, rule: i64) -> Called<()> {
-    self.delete(&format!("{}/rules/{rule}", Self::account(account))).await
   }
 
   /// `POST /accounts/{accountName}/rule-runs`.
@@ -444,17 +409,5 @@ impl MailClient {
   /// `GET /accounts/{accountName}/settings`.
   pub async fn settings(&self, account: &str) -> Called<Settings> {
     self.get(&format!("{}/settings", Self::account(account)), &()).await
-  }
-
-  /// `PATCH /accounts/{accountName}/settings`.
-  pub async fn change_settings(&self, account: &str, patch: &SettingsPatch) -> Called<Settings> {
-    self
-      .with_body(Method::PATCH, &format!("{}/settings", Self::account(account)), patch)
-      .await
-  }
-
-  /// `GET /avatars/{address}`: the logo's bytes.
-  pub async fn avatar(&self, address: &str) -> Called<Vec<u8>> {
-    self.bytes(&format!("/avatars/{}", segment(address))).await
   }
 }

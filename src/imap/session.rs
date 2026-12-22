@@ -108,11 +108,6 @@ impl Connection {
     self.open().selected.clone()
   }
 
-  /// How many messages the selected folder holds.
-  pub fn exists(&mut self) -> u32 {
-    self.open().mailbox.as_ref().map_or(0, |mailbox| mailbox.exists)
-  }
-
   /// The selected folder's UID validity, as text; empty where the server named none.
   pub fn uid_validity(&mut self) -> String {
     self

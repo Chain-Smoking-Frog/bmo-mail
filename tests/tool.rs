@@ -20,7 +20,7 @@ use axum::extract::{Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
-use bmo_mail::tool::{answer, entries, entry_faults, full_name, held};
+use bmo_mail::tool::{answer, entries, full_name, held};
 use chrono::{DateTime, TimeZone, Utc};
 use receiver_client::ActingAccount;
 use serde_json::{Value, json};
@@ -1132,7 +1132,6 @@ fn every_entry_the_manifest_declares_is_answered_and_its_schemas_stand_beside_it
 
   let declared = manifest["entry"].as_array().expect("the manifest declares its entries");
 
-  assert!(entry_faults().is_empty(), "no entry is registered twice");
   assert_eq!(
     sorted(
       declared

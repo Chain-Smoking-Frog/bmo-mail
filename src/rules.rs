@@ -42,10 +42,6 @@ pub struct RulePlan {
   /// Flags and keywords to set.
   pub flags: Vec<String>,
   pub destination: Option<RuleDestination>,
-  /// The rules that matched, by id.
-  pub matched: Vec<i64>,
-  /// Whether an always-spam sender did.
-  pub spam_sender: bool,
 }
 
 impl RuleCondition {
@@ -118,8 +114,6 @@ pub fn plan_rules(rules: &[MailRule], spam_senders: &[String], facts: &MessageFa
       continue;
     }
 
-    plan.matched.push(rule.id);
-
     for action in &rule.rule.actions {
       action.plan(&mut plan);
     }
@@ -134,7 +128,6 @@ pub fn plan_rules(rules: &[MailRule], spam_senders: &[String], facts: &MessageFa
     .iter()
     .any(|one| spam_senders.iter().any(|sender| sender.eq_ignore_ascii_case(one)))
   {
-    plan.spam_sender = true;
     plan.destination = Some(RuleDestination::Spam);
   }
 

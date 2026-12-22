@@ -17,26 +17,23 @@ pub const DRAFT_FLAGS: [&str; 2] = ["\\Draft", "\\Seen"];
 #[derive(Clone, Debug)]
 pub struct DraftRow {
   pub id: u32,
-  /// Its `Message-ID`, without angle brackets.
-  pub message_id: String,
   pub message: Vec<u8>,
   pub flags: Vec<String>,
   pub changed_at: i64,
 }
 
-type DraftColumns = (i64, String, Vec<u8>, String, i64);
+type DraftColumns = (i64, Vec<u8>, String, i64);
 
-fn draft_of((id, message_id, message, flags, changed_at): DraftColumns) -> Option<DraftRow> {
+fn draft_of((id, message, flags, changed_at): DraftColumns) -> Option<DraftRow> {
   Some(DraftRow {
     id: u32::try_from(id).ok()?,
-    message_id,
     message,
     flags: serde_json::from_str(&flags).unwrap_or_default(),
     changed_at,
   })
 }
 
-const DRAFT_COLUMNS: &str = "id, message_id, message, flags, changed_at";
+const DRAFT_COLUMNS: &str = "id, message, flags, changed_at";
 
 /// Every draft of the account, oldest first.
 pub async fn draft_rows(pool: &SqlitePool, account: &str) -> Result<Vec<DraftRow>, MailFault> {
