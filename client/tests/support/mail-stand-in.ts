@@ -33,7 +33,7 @@ import type {
 export const ACCOUNT = "box";
 
 // The company holding the servers the account stands on, by its name on the delegation chain.
-export const COMPANY = "Example Company";
+const COMPANY = "Example Company";
 
 // A host a connection test does not reach.
 export const UNREACHED_HOST = "unreached.example.com";
@@ -181,7 +181,7 @@ function addServer(state: StandIn, sent: NewMailServer): MailServer {
 }
 
 // What the server routes answer: the servers, an own one added, changed or removed, and a connection test.
-function answerServers(state: StandIn, method: string, parts: string[], query: URLSearchParams, sent: unknown): Answer | null {
+function answerServers(state: StandIn, method: string, parts: string[], sent: unknown): Answer | null {
   const [what, id] = parts;
   const found = state.servers.find((one) => String(one.id) === id);
 
@@ -195,9 +195,7 @@ function answerServers(state: StandIn, method: string, parts: string[], query: U
 
   if (what !== "servers") return null;
   if (method === "GET" && id === undefined) {
-    const direction = query.get("direction");
-
-    return { status: 200, body: page(state.servers.filter((one) => direction === null || one.direction === direction)) };
+    return { status: 200, body: page(state.servers) };
   }
   if (method === "POST" && id === undefined) return { status: 201, body: addServer(state, sent as NewMailServer) };
   if (found === undefined || !found.mayChange) return { status: 404, body: { code: "not-found", error: "No such server." } };
@@ -271,7 +269,7 @@ function answer(state: StandIn, method: string, path: string, query: URLSearchPa
   if (method === "GET" && path === "/summary") return { status: 200, body: { accounts: state.accounts, unreadCount: 0 } };
   if (method === "GET" && path === "/account-kinds") return { status: 200, body: page(kinds(state)) };
 
-  const serverAnswer = answerServers(state, method, parts, query, sent);
+  const serverAnswer = answerServers(state, method, parts, sent);
 
   if (serverAnswer !== null) return serverAnswer;
   // No sender has a logo, which the service answers as it does a domain it found none for.

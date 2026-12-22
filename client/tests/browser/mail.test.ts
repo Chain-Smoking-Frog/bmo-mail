@@ -1,0 +1,334 @@
+// The flows of the mail screen whose break loses or misplaces what a person keeps (docs/mail.md, 「The screen」,
+// 「Writing」 and 「Filters and spam」), driven in Chromium against a stand-in of the service on one standing
+// screen: servers and an account added and a server in use not removed, mail moved and labelled by the toolbar
+// and by dragging, a rule's place in the order, changed settings asked about before they close, the recipient
+// fields, and an account that moves no mail moving none.
+
+import { afterAll, beforeAll, expect, test } from "bun:test";
+
+import words from "../../i18n/locales/ko.json";
+import { CLOSING_MS, STANDING_MS, drivingBound } from "../support/bounds";
+import { ACCOUNT, UNREACHED_HOST, standBehind, standIn } from "../support/mail-stand-in";
+import { standScreen } from "../support/screen";
+
+import type { StandIn } from "../support/mail-stand-in";
+import type { Screen } from "../support/screen";
+import type { Locator, Page } from "playwright-core";
+
+let screen: Screen;
+
+beforeAll(async () => {
+  screen = await standScreen();
+}, STANDING_MS);
+
+afterAll(async () => {
+  await screen?.close();
+}, CLOSING_MS);
+
+const WIDE = { viewport: { width: 1400, height: 900 }, touch: false };
+const PHONE = { viewport: { width: 360, height: 780 }, touch: true };
+
+// A page of the screen's inbox at one width, its list read, handed to `drive` and closed with its context however
+// `drive` ends.
+async function onScreen(state: StandIn, width: typeof WIDE, drive: (page: Page) => Promise<void>): Promise<void> {
+  const context = await screen.context({ viewport: width.viewport, hasTouch: width.touch, isMobile: width.touch });
+
+  try {
+    await standBehind(context, state);
+
+    const page = await context.newPage();
+
+    await visit(page, "inbox");
+    await drive(page);
+    expect(state.unanswered).toEqual([]);
+  } finally {
+    await screen.release(context);
+  }
+}
+
+// A view of the screen opened, or the one open loaded again, and waited on until the screen has read what it shows.
+async function visit(page: Page, view: string | null): Promise<void> {
+  if (view === null) await page.reload();
+  else await page.goto(`${screen.origin}/mail/${ACCOUNT}/${encodeURIComponent(view)}`);
+  await page.waitForLoadState("networkidle");
+}
+
+// What the stand-in keeps, waited on until it holds or the bound passes.
+async function saved(holds: () => boolean): Promise<void> {
+  for (const deadline = Date.now() + 10_000; !holds(); await Bun.sleep(50)) {
+    if (Date.now() > deadline) throw new Error("The stand-in was never told the change.");
+  }
+}
+
+const rows = (page: Page) => page.locator('[role="row"][data-row]');
+const conversation = (state: StandIn, id: string) => state.messages.find((one) => one.id === id)!;
+
+// The select whose control is named so, the open list it stands, that list's search field and a choice of it.
+const control = (page: Page, name: string) => page.locator(`button[aria-label="${name}"]`).first();
+const openList = (page: Page) => page.locator('[data-slot="content"][data-side]:has([role="listbox"])');
+const search = (page: Page) => openList(page).locator("input");
+const choice = (page: Page, label: string) => openList(page).getByRole("option", { name: label, exact: true });
+
+async function choose(page: Page, select: Locator, option: Locator): Promise<void> {
+  await select.click();
+  await option.click();
+  await openList(page).waitFor({ state: "detached" });
+}
+
+// The mail nav's row of a view: the last such, since the account's own row above the folders links to its inbox.
+const navRow = (page: Page, view: string) =>
+  page.locator("li", { has: page.locator(`a[href="/mail/${ACCOUNT}/${encodeURIComponent(view)}"]`) }).last();
+
+// The pointer pressed on `from` and carried over `to`, its middle or its lower part, and let go there.
+async function carry(page: Page, from: Locator, to: Locator, at: "middle" | "lower" = "middle"): Promise<void> {
+  const start = (await from.boundingBox())!;
+  const end = (await to.boundingBox())!;
+
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(start.x + start.width / 2 + 8, start.y + start.height / 2 + 4, { steps: 2 });
+  await page.mouse.move(end.x + end.width / 2, end.y + end.height * (at === "lower" ? 0.8 : 0.5), { steps: 8 });
+  await page.mouse.up();
+}
+
+test("servers are tested and added, an account is added on them, and a server it stands on is not removed", async () => {
+  const ownHost = "mail.example.org";
+  const smtpHost = "submit.example.org";
+  const address = "new@example.org";
+  const state = standIn();
+
+  state.moves = true;
+
+  await onScreen(state, WIDE, async (page) => {
+    const dialog = page.getByRole("dialog").filter({ has: page.getByRole("tab", { name: words.mail.label.tab_servers }) });
+    const form = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: words.mail.action.server_test }) });
+    const open = async () => {
+      await page.getByRole("button", { name: words.mail.action.accounts }).last().click();
+      await dialog.waitFor();
+    };
+    const keep = async (host: string) => {
+      await form.getByLabel(words.mail.label.server_host).fill(host);
+      await form.locator('button[type="submit"]').click();
+      await form.waitFor({ state: "detached" });
+    };
+    const own = dialog.locator("li[data-server]").filter({ hasText: ownHost });
+
+    await open();
+    await dialog.getByRole("tab", { name: words.mail.label.tab_servers }).click();
+    await dialog.locator("li[data-server]").first().waitFor();
+    // A server the person may not change offers neither edit nor removal.
+    expect(await dialog.getByRole("button", { name: words.mail.action.server_edit }).count()).toBe(0);
+    expect(await dialog.getByRole("button", { name: words.mail.action.server_remove }).count()).toBe(0);
+
+    await dialog.getByRole("button", { name: words.mail.action.server_add }).click();
+    await form.getByLabel(words.mail.label.server_host).fill(UNREACHED_HOST);
+    await form.getByRole("button", { name: words.mail.action.server_test }).click();
+    await form.getByRole("status").filter({ hasText: words.mail.status.server_unreached }).waitFor();
+    await form.getByLabel(words.mail.label.server_host).fill(ownHost);
+    await form.getByRole("button", { name: words.mail.action.server_test }).click();
+    await form.getByRole("status").filter({ hasText: words.mail.status.server_reached }).waitFor();
+    await keep(ownHost);
+    await own.waitFor();
+
+    await dialog.getByRole("tab", { name: words.mail.label.tab_accounts }).click();
+    await dialog.getByLabel(words.mail.label.account_address).fill(address);
+    await dialog.getByLabel(words.mail.label.account_name).fill("new");
+
+    const outgoing = control(page, words.mail.label.outgoing_server);
+
+    await choose(page, control(page, words.mail.label.incoming_server), openList(page).getByRole("option").filter({ hasText: ownHost }));
+    // The outgoing server is made through the select's new-server entry, which chooses what it keeps.
+    await choose(page, outgoing, openList(page).getByRole("option").filter({ hasText: words.mail.label.server_new }));
+    await keep(smtpHost);
+    await expect(outgoing.innerText()).resolves.toContain(smtpHost);
+    await dialog.getByLabel(words.mail.account_field.password).fill("secret");
+    await dialog.locator('button[type="submit"]').filter({ hasText: words.mail.action.account_add }).click();
+    await saved(() => state.added.length === 1);
+
+    const ownId = state.servers.find((one) => one.host === ownHost)!.id;
+    const smtpId = state.servers.find((one) => one.host === smtpHost)!.id;
+
+    expect(state.added[0]).toMatchObject({ kind: "imap-smtp", name: "new", address, incomingServer: ownId, outgoingServer: smtpId, secrets: { password: "secret" } });
+    await dialog.waitFor({ state: "detached" });
+    await page.waitForURL(/\/mail\/new\/inbox$/);
+
+    await open();
+    await dialog.getByRole("tab", { name: words.mail.label.tab_servers }).click();
+    await own.getByRole("button", { name: words.mail.action.server_remove }).click();
+    await own.getByRole("button", { name: words.mail.action.server_remove_confirm, exact: true }).click();
+    await own.getByRole("alert").filter({ hasText: words.mail.error["server-in-use"] }).waitFor();
+    expect(state.servers.some((one) => one.id === ownId)).toBe(true);
+  });
+}, drivingBound(1));
+
+test("the toolbar's selects move and label the chosen mail", async () => {
+  const state = standIn();
+
+  await onScreen(state, WIDE, async (page) => {
+    await rows(page).nth(1).locator('[role="checkbox"]').click();
+    // The label list takes several picks, so it stays open until Esc.
+    await control(page, words.mail.label.labels).click();
+    await choice(page, "Work").click();
+    await saved(() => conversation(state, "m2").labelIds.includes("work"));
+    await page.keyboard.press("Escape");
+    await openList(page).waitFor({ state: "detached" });
+
+    await choose(page, control(page, words.mail.action.move), choice(page, "Projects"));
+    await saved(() => conversation(state, "m2").folderName === "Projects");
+  });
+}, drivingBound(1));
+
+test("rows dragged onto a folder move there and onto a label take it", async () => {
+  const state = standIn();
+
+  await onScreen(state, WIDE, async (page) => {
+    await carry(page, rows(page).first(), navRow(page, "folder:Projects"));
+    await saved(() => conversation(state, "m1").folderName === "Projects");
+    await rows(page).nth(1).waitFor();
+
+    await rows(page).nth(0).locator('[role="checkbox"]').click();
+    await rows(page).nth(1).locator('[role="checkbox"]').click();
+    await carry(page, rows(page).first(), navRow(page, "label:work"));
+    await saved(() => ["m2", "m3"].every((id) => conversation(state, id).labelIds.includes("work")));
+    expect(conversation(state, "m1").labelIds).toEqual([]);
+  });
+}, drivingBound(1));
+
+test("a rule dragged or stepped to another place keeps it after a reload", async () => {
+  const state = standIn();
+
+  await onScreen(state, WIDE, async (page) => {
+    const rules = page.locator("li[data-rule]");
+    const order = () => state.rules.map((one) => one.id).join();
+    const settings = async () => {
+      await page.getByRole("button", { name: words.mail.action.settings, exact: true }).click();
+      await rules.nth(2).waitFor();
+    };
+
+    await settings();
+    await carry(page, rules.nth(0).locator(":scope > [aria-hidden=true]"), rules.nth(2), "lower");
+    await saved(() => order() === "2,3,1");
+    await page.waitForFunction(() => document.querySelector("li[data-rule]")?.textContent?.includes("beta") === true);
+    await rules.nth(0).getByRole("button", { name: words.mail.action.move_down, exact: true }).click();
+    await saved(() => order() === "3,2,1");
+
+    await visit(page, null);
+    await settings();
+    expect(await rules.evaluateAll((all) => all.map((row) => ["alpha", "beta", "gamma"].find((word) => row.textContent?.includes(word))))).toEqual(["gamma", "beta", "alpha"]);
+  });
+}, drivingBound(2));
+
+test("changed settings are asked about before they close, and stay as changed where they are kept open", async () => {
+  await onScreen(standIn(), PHONE, async (page) => {
+    await page.getByRole("button", { name: words.mail.label.role_inbox }).first().click();
+    await page.getByRole("button", { name: words.mail.action.settings }).first().click();
+
+    const changed = page.getByRole("dialog").last().getByRole("switch").first();
+    const before = await changed.getAttribute("aria-checked");
+
+    await changed.click();
+
+    const dialogs = () => page.locator('[role="dialog"], [role="alertdialog"]').count();
+    const standing = await dialogs();
+    const until = (count: number) => page.waitForFunction((count) => document.querySelectorAll('[role="dialog"], [role="alertdialog"]').length === count, count, { timeout: 10_000 });
+
+    await page.keyboard.press("Escape");
+    await until(standing + 1);
+    // Back on the question keeps the settings, with the change still standing.
+    await page.goBack();
+    await until(standing);
+    expect(await changed.getAttribute("aria-checked")).not.toBe(before);
+  });
+}, drivingBound(1));
+
+test("a recipient field makes addresses of what is typed, pasted or found, and Backspace takes one back", async () => {
+  const state = standIn();
+
+  state.known = [{ name: "Fay", address: "fay@example.com", usedCount: 3, lastUsedAt: 0, position: 1 }];
+
+  await onScreen(state, WIDE, async (page) => {
+    await page.getByRole("button", { name: words.mail.action.compose }).first().click();
+    // The pointer leaves the compose button, so its tooltip does not open over what is driven next.
+    await page.mouse.move(0, 0);
+
+    const field = control(page, words.mail.label.to);
+    const chips = () => page.locator("[data-address-chip]").evaluateAll((all) => all.map((one) => one.textContent?.trim() ?? ""));
+    const typed: string[] = [];
+    // Waited on until the chips read as typed, and held to it.
+    const chipsAre = async () => {
+      await page
+        .waitForFunction((expected) => [...document.querySelectorAll("[data-address-chip]")].map((one) => one.textContent?.trim() ?? "").join(" ") === expected, typed.join(" "), { timeout: 10_000 })
+        .catch(() => undefined);
+      expect(await chips()).toEqual(typed);
+    };
+
+    // Ended by a comma and a semicolon on the closed field.
+    await field.focus();
+    await page.keyboard.type("ann@example.com,");
+    await page.keyboard.type("bob@example.com;");
+    typed.push("ann@example.com", "bob@example.com");
+    await chipsAre();
+
+    // Ended by Enter, and by a comma a phone's keyboard writes, naming no key as it writes it.
+    await search(page).pressSequentially("cy@example.com");
+    await page.keyboard.press("Enter");
+    typed.push("cy@example.com");
+    await chipsAre();
+    await search(page).pressSequentially("hal@example.com");
+    await page.keyboard.insertText(",");
+    typed.push("hal@example.com");
+    await chipsAre();
+
+    // Left typed as the field is left.
+    await search(page).pressSequentially("dee@example.com");
+    await page.locator('[role="tooltip"]').first().waitFor({ state: "detached" });
+    await page.keyboard.press("Escape");
+    await openList(page).waitFor({ state: "detached" });
+    typed.push("dee@example.com");
+    await chipsAre();
+
+    await field.click();
+    await search(page).evaluate((input) => {
+      const data = new DataTransfer();
+
+      data.setData("text", "eve@example.com, gus@example.com");
+      input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    typed.push("eve@example.com", "gus@example.com");
+    await chipsAre();
+
+    await search(page).focus();
+    await page.keyboard.press("Backspace");
+    typed.pop();
+    await chipsAre();
+
+    await search(page).pressSequentially("fay");
+    await choice(page, "Fay <fay@example.com>").click();
+    typed.push("Fay <fay@example.com>");
+    await chipsAre();
+  });
+}, drivingBound(1));
+
+test("an account that moves no mail has none moved by the `#` key or by a row dragged onto a folder", async () => {
+  const state = standIn();
+
+  state.moves = false;
+  state.roles = ["inbox", "drafts"];
+  state.folders = [];
+
+  await onScreen(state, WIDE, async (page) => {
+    await rows(page).first().locator('[role="checkbox"]').click();
+    // Keys are handled in the order pressed, so the star the last one sets is saved after anything `#` did.
+    await page.locator("body").press("#");
+    await page.locator("body").press("j");
+    await page.locator("body").press("s");
+    await saved(() => state.messages.some((one) => one.flags.includes("\\Flagged")));
+
+    // The label takes the second drag; by then the one let go over the drafts has done whatever it would.
+    await carry(page, rows(page).first(), navRow(page, "drafts"));
+    await carry(page, rows(page).first(), navRow(page, "label:work"));
+    await saved(() => conversation(state, "m1").labelIds.includes("work"));
+
+    expect(state.messages.map((one) => one.folderName)).toEqual(["INBOX", "INBOX", "INBOX"]);
+  });
+}, drivingBound(1));
