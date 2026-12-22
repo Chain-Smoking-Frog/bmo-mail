@@ -3,8 +3,7 @@
 //! connection the message's event is read through; the watcher opens its connection again, takes the message
 //! above its mark, and the read is asked once more on a connection opened again, so the arrival is said.
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -17,6 +16,8 @@ use bmo_mail::wire::{Fields, Protocol, Security};
 use bmo_mail::wording::Wording;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
+
+use crate::support::{self, fields, scratch};
 
 const HEADER: &str = "From: Someone <someone@example.com>\r\nTo: box@example.com\r\nSubject: Hello\r\n\
                       Message-ID: <one@example.com>\r\nDate: Tue, 27 Oct 2026 12:00:00 +0900\r\n\r\n";
@@ -34,29 +35,10 @@ struct Server {
   connections: usize,
 }
 
-fn scratch(name: &str) -> PathBuf {
-  let _ = tokio_rustls::rustls::crypto::ring::default_provider().install_default();
-  let folder = std::env::temp_dir().join(format!("bmo-mail-watcher-{}-{name}", std::process::id()));
-  let _ = std::fs::remove_dir_all(&folder);
-
-  std::fs::create_dir_all(&folder).expect("the scratch folder is made");
-
-  folder
-}
-
 // The watcher opens a dropped connection again after a short wait, so the test does not wait the five seconds
 // a deployment does.
 fn settings(folder: &Path) -> Settings {
-  let environment = HashMap::from([
-    ("BMO_MAIL_SERVER__TOKEN".to_owned(), "test-token".to_owned()),
-    ("BMO_MAIL_WATCHER__RETRY_MS".to_owned(), "50".to_owned()),
-  ]);
-
-  Settings::read(folder, Some(environment)).expect("the settings read")
-}
-
-fn fields(pairs: &[(&str, &str)]) -> Fields {
-  pairs.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect()
+  support::settings(folder, &[("BMO_MAIL_WATCHER__RETRY_MS", "50".to_owned())])
 }
 
 async fn write(stream: &mut TcpStream, text: &str) -> bool {
@@ -212,7 +194,7 @@ async fn stand_in(server: Arc<Mutex<Server>>) -> u16 {
 
 #[tokio::test]
 async fn a_message_that_arrives_while_both_connections_drop_is_still_said() {
-  let folder = scratch("dropped");
+  let folder = scratch("watcher", "dropped");
   let settings = settings(&folder);
   let store = Store::open(&settings.store.path).await.expect("the store opens");
   let wording = Wording::load(&settings).expect("the words load");

@@ -16,25 +16,11 @@ use bmo_mail::wording::Wording;
 use serde_json::{Value, json};
 
 use crate::relations::{keys, stand_in};
+use crate::support::scratch;
 
 const TOKEN: &str = "test-token";
 const CONSOLE: &str = "test-console-credential";
 const OWNER: &str = "21";
-
-/// Chooses the one crypto provider every TLS client of the service runs on, as the binary does at start.
-fn provider() {
-  let _ = tokio_rustls::rustls::crypto::ring::default_provider().install_default();
-}
-
-pub(crate) fn scratch(name: &str) -> PathBuf {
-  provider();
-
-  let folder = std::env::temp_dir().join(format!("bmo-mail-console-{}-{name}", std::process::id()));
-  let _ = std::fs::remove_dir_all(&folder);
-  std::fs::create_dir_all(&folder).expect("the scratch folder is made");
-
-  folder
-}
 
 /// The bmo-ui release the client vendors, the one packed file under `client/vendor/` named for bmo-ui.
 fn vendored_release() -> PathBuf {
@@ -123,7 +109,7 @@ async fn call(address: &str, path: &str, headers: &[(&str, &str)]) -> (u16, Vec<
 
 #[tokio::test]
 async fn the_served_manifest_reads_through_the_vendored_release() {
-  let folder = scratch("manifest");
+  let folder = scratch("console", "manifest");
   let layer = vendored_layer();
 
   built(&folder, Some(&layer));
@@ -147,7 +133,7 @@ async fn the_served_manifest_reads_through_the_vendored_release() {
 
 #[tokio::test]
 async fn the_console_credential_reaches_the_screen_routes_alone() {
-  let folder = scratch("credential");
+  let folder = scratch("console", "credential");
 
   built(&folder, Some(&vendored_layer()));
 
@@ -194,7 +180,7 @@ async fn paged(address: &str, headers: &[(&str, &str)]) -> (u16, Vec<String>) {
 
 #[tokio::test]
 async fn the_console_reads_the_whole_stream_only_by_the_platforms_relation() {
-  let folder = scratch("stream");
+  let folder = scratch("console", "stream");
 
   built(&folder, Some(&vendored_layer()));
 
@@ -312,7 +298,7 @@ async fn the_console_reads_the_whole_stream_only_by_the_platforms_relation() {
 /// A service whose settings name this account service (none where `account_service` is empty), holding one event
 /// of an account, answering on a port of its own.
 async fn service_asking(name: &str, account_service: Vec<(&'static str, String)>) -> String {
-  let folder = scratch(name);
+  let folder = scratch("console", name);
 
   built(&folder, Some(&vendored_layer()));
 
@@ -387,7 +373,7 @@ async fn the_stream_is_refused_403_where_the_account_service_is_not_named_or_doe
 
 #[tokio::test]
 async fn a_service_with_no_console_credential_serves_no_face() {
-  let folder = scratch("no-credential");
+  let folder = scratch("console", "no-credential");
 
   built(&folder, Some(&vendored_layer()));
 
@@ -404,7 +390,7 @@ async fn a_service_with_no_console_credential_serves_no_face() {
 
 #[tokio::test]
 async fn a_build_the_face_refuses_stops_the_service() {
-  let folder = scratch("no-layer");
+  let folder = scratch("console", "no-layer");
 
   built(&folder, None);
 
@@ -420,7 +406,8 @@ fn the_reach_names_the_address_and_both_credentials() {
     ("BMO_MAIL_SERVER__TOKEN".to_owned(), TOKEN.to_owned()),
     ("BMO_MAIL_CONSOLE__TOKEN".to_owned(), CONSOLE.to_owned()),
   ]);
-  let settings = Settings::read(&scratch("reach"), Some(environment)).expect("the settings read");
+  let settings =
+    Settings::read(&scratch("console", "reach"), Some(environment)).expect("the settings read");
 
   assert_eq!(
     bmo_mail::console::reach(&settings),

@@ -18,9 +18,8 @@ use bmo_mail::servers::organisation::Organisation;
 use bmo_mail::settings::{Settings, Upstream};
 use serde_json::json;
 
-use crate::console::scratch;
 use crate::relations::keys;
-use crate::support::{KEY_AGENCY, KEY_OWN, keep_key};
+use crate::support::{KEY_AGENCY, KEY_OWN, keep_key, scratch};
 
 const TOKEN: &str = "old-token";
 
@@ -167,7 +166,7 @@ async fn a_callee_that_refuses_the_key_is_asked_again_under_the_token() {
 async fn the_delegation_chain_is_asked_under_the_key_and_again_without_it() {
   for takes_keys in [true, false] {
     let (address, seen) = callee(takes_keys).await;
-    let folder = scratch(&format!("retry-chain-{takes_keys}"));
+    let folder = scratch("console", &format!("retry-chain-{takes_keys}"));
 
     keep_key(&folder, KEY_OWN);
 

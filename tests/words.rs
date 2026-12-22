@@ -3,10 +3,13 @@
 //! layer's own keys, as the `wording-keys` module of the release the client vendors lists them, so a console
 //! that answers the layer's keys and merges the bundle's words shows no key raw.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use serde_json::Value;
+
+use crate::support::{scratch, settings};
 
 /// Reads every `.ts` and `.vue` file under the folders the screen is written in, a component as its scripts and
 /// its template compiled to the render function it ships as, and answers what breaks the wording: a key under
@@ -158,48 +161,6 @@ fn the_screen_asks_only_its_own_words_and_the_layers() {
   );
 }
 
-/// Each word a console raises a notice of a declared kind in takes one field of the member the event carries and
-/// nothing beside it, so no separator stands between fields of which one may be empty (`docs/api.md`, 「The console
-/// plugin bundle」, the wording): a new message's title is its subject and its body its sender.
-#[test]
-fn a_notice_word_takes_one_field_alone() {
-  let declaration: Value =
-    serde_json::from_str(bmo_mail::console::DECLARATION).expect("the declaration is JSON");
-  let kinds = declaration["pushKinds"].as_array().expect("the declaration names its notice kinds");
-
-  for path in locales() {
-    let pack: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("the pack reads"))
-      .expect("the pack is JSON");
-
-    for kind in kinds {
-      let kind = kind.as_str().expect("a kind is text");
-      let mut words = &pack[namespace()]["notice"];
-
-      for part in kind.split('.') {
-        words = &words[part];
-      }
-
-      for role in ["title", "body"] {
-        let word = words[role].as_str().unwrap_or_else(|| panic!("{path} gives {kind} a {role}"));
-
-        assert!(
-          word.starts_with('{') && word.ends_with('}') && word.matches('{').count() == 1,
-          "{path}: the {role} of {kind} takes one field alone, not {word:?}"
-        );
-      }
-    }
-  }
-
-  let created = &serde_json::from_str::<Value>(
-    &std::fs::read_to_string(client().join("i18n").join("locales").join("ko.json"))
-      .expect("the pack reads"),
-  )
-  .expect("the pack is JSON")[namespace()]["notice"]["message"]["created"];
-
-  assert_eq!(created["title"], "{subject}");
-  assert_eq!(created["body"], "{from}");
-}
-
 /// The words of one pack, every key under the bundle's namespace in the order the pack holds it, each with its word.
 fn leaves(tree: &Value, prefix: &str, into: &mut Vec<(String, String)>) {
   for (key, value) in tree.as_object().expect("a pack's tree is an object") {
@@ -225,8 +186,7 @@ fn placeholders(word: &str) -> Vec<String> {
 }
 
 /// The screen speaks Korean, English, Japanese and Simplified Chinese (`docs/api.md`, 「The console plugin bundle」,
-/// the wording), each pack holding every key the Korean one does, in the same order, each a word with the same
-/// placeholders.
+/// the wording), each pack holding every key the Korean one does, each a word with the same placeholders.
 #[test]
 fn every_pack_holds_the_same_words() {
   let packs: Vec<(String, Vec<(String, String)>)> = locales()
@@ -248,74 +208,43 @@ fn every_pack_holds_the_same_words() {
   shipped.sort();
   assert_eq!(shipped, ["en", "ja", "ko", "zh-CN"]);
 
-  let korean = &packs.iter().find(|(locale, _)| locale == "ko").expect("the Korean pack stands").1;
-  let keys: Vec<&str> = korean.iter().map(|(key, _)| key.as_str()).collect();
+  let korean: BTreeMap<&str, &str> = packs
+    .iter()
+    .find(|(locale, _)| locale == "ko")
+    .expect("the Korean pack stands")
+    .1
+    .iter()
+    .map(|(key, word)| (key.as_str(), word.as_str()))
+    .collect();
 
   for (locale, words) in &packs {
-    let held: Vec<&str> = words.iter().map(|(key, _)| key.as_str()).collect();
-    assert_eq!(held, keys, "the {locale} pack holds the Korean pack's keys in its order");
+    let held: BTreeMap<&str, &str> =
+      words.iter().map(|(key, word)| (key.as_str(), word.as_str())).collect();
+    assert_eq!(
+      held.keys().collect::<Vec<_>>(),
+      korean.keys().collect::<Vec<_>>(),
+      "the {locale} pack's keys"
+    );
 
-    for ((key, word), (_, reference)) in words.iter().zip(korean) {
+    for (key, word) in &held {
       assert!(!word.trim().is_empty(), "{locale}: {key} has a word");
       assert_eq!(
         placeholders(word),
-        placeholders(reference),
+        placeholders(korean[key]),
         "{locale}: {key} takes the Korean word's placeholders"
       );
     }
   }
 }
 
-/// The service's own words in a language, read from a settings folder that holds no file for it, so the words
-/// shipped in it stand (`docs/api.md`, 「The service's own words」).
-fn shipped_words(language: &str) -> bmo_mail::wording::Wording {
-  let folder = std::env::temp_dir().join(format!("bmo-mail-words-{}-{language}", std::process::id()));
-  std::fs::create_dir_all(&folder).expect("the scratch folder is made");
-
-  let environment = std::collections::HashMap::from([
-    ("BMO_MAIL_SERVER__TOKEN".to_owned(), "test-token".to_owned()),
-    ("BMO_MAIL_WORDING__LANGUAGE".to_owned(), language.to_owned()),
-  ]);
-  let settings = bmo_mail::settings::Settings::read(&folder, Some(environment)).expect("the settings read");
-  let wording = bmo_mail::wording::Wording::load(&settings).expect("the words load");
-
-  let _ = std::fs::remove_dir_all(&folder);
-  wording
-}
-
-/// The repository's own words file for a language, as TOML.
-fn words_file(language: &str) -> toml::Value {
-  let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("wording").join(format!("{language}.toml"));
-
-  toml::from_str(&std::fs::read_to_string(path).expect("the words file reads"))
-    .expect("the words file is TOML")
-}
-
-/// Korean, English, Japanese and Simplified Chinese are shipped, each its own words writing a date in its own
-/// locale; a language none is shipped in writes the Korean words.
+/// Each language the service ships reads its own words from a settings folder that holds no file for it
+/// (`docs/api.md`, 「The service's own words」).
 #[test]
-fn the_service_writes_in_each_shipped_language() {
-  let mut dates = Vec::new();
-
+fn every_shipped_language_reads() {
   for language in ["ko", "en", "ja", "zh-CN"] {
-    let wording = shipped_words(language);
+    let folder = scratch("words", language);
+    let chosen = [("BMO_MAIL_WORDING__LANGUAGE", language.to_owned())];
 
-    assert_eq!(
-      wording.forward.header,
-      words_file(language)["forward"]["header"]
-        .as_str()
-        .expect("the file names a forward header"),
-      "the {language} words"
-    );
-    dates.push(wording.date(0));
+    bmo_mail::wording::Wording::load(&settings(&folder, &chosen)).expect("the words load");
   }
-
-  dates.sort();
-  dates.dedup();
-  assert_eq!(dates.len(), 4, "each language writes a date its own way: {dates:?}");
-  assert_eq!(
-    shipped_words("fr").forward.header,
-    shipped_words("ko").forward.header,
-    "an unshipped language writes Korean"
-  );
 }

@@ -12,9 +12,11 @@ use bmo_mail::wording::Wording;
 use reqwest::Method;
 use serde_json::Value;
 
-use crate::console::{built, scratch, vendored_layer};
+use crate::console::{built, vendored_layer};
 use crate::relations::keys;
-use crate::support::{KEY_AGENCY, KEY_OTHER, KEY_TESTBED, KEY_UNKNOWN, KEY_WEB, Stood, stand_accounts};
+use crate::support::{
+  KEY_AGENCY, KEY_OTHER, KEY_TESTBED, KEY_UNKNOWN, KEY_WEB, Stood, scratch, stand_accounts,
+};
 
 const TOKEN: &str = "test-token";
 const CONSOLE: &str = "test-console-credential";
@@ -27,7 +29,7 @@ struct Service {
 
 /// The service over an account service holding mail's own declaration.
 async fn served(name: &str) -> Service {
-  let folder = scratch(name);
+  let folder = scratch("console", name);
   let (accounts_address, accounts) = stand_accounts().await;
 
   built(&folder, Some(&vendored_layer()));

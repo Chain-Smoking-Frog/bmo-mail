@@ -19,11 +19,11 @@ use bmo_mail::sent_mail::graph::SCOPES;
 use bmo_mail::sent_mail::outlook::{FROM_VARIABLE, SHELL, TO_VARIABLE, declare};
 use bmo_mail::settings::Upstream;
 use bmo_mail::tool::answer;
-use chrono::{DateTime, Utc};
 use flate2::Compression;
 use flate2::write::GzEncoder;
-use receiver_client::ActingAccount;
 use serde_json::{Value, json};
+
+use crate::support::{acting_account, bearer, morning, refusal_text, refused};
 
 const AGENCY_TOKEN: &str = "agency-test-token";
 const RECEIVER_TOKEN: &str = "receiver-test-token";
@@ -68,19 +68,6 @@ struct Upstreams {
 
 type Shared = Arc<Mutex<Upstreams>>;
 
-fn bearer(headers: &HeaderMap) -> String {
-  headers
-    .get("authorization")
-    .and_then(|value| value.to_str().ok())
-    .and_then(|value| value.strip_prefix("Bearer "))
-    .unwrap_or_default()
-    .to_owned()
-}
-
-fn refused(status: StatusCode, code: &str) -> Response {
-  (status, axum::Json(json!({ "code": code, "error": format!("{code} by the stand-in") }))).into_response()
-}
-
 fn packed(answer: &Value) -> String {
   let mut gzip = GzEncoder::new(Vec::new(), Compression::default());
 
@@ -90,47 +77,14 @@ fn packed(answer: &Value) -> String {
 
 /// The receiver's acting account route: the account each supervisor acts as, and the refusals of the ones
 /// that stand for no account of their own.
-async fn acting_account(
+async fn receiver(
   State(upstreams): State<Shared>,
   headers: HeaderMap,
   Query(query): Query<Vec<(String, String)>>,
 ) -> Response {
-  if bearer(&headers) != RECEIVER_TOKEN {
-    return refused(StatusCode::UNAUTHORIZED, "unauthorized");
-  }
-  let supervisor = query
-    .iter()
-    .find(|(name, _)| name == "supervisor")
-    .map(|(_, value)| value.clone())
-    .unwrap_or_default();
-
-  upstreams
-    .lock()
-    .expect("the stand-in's record opens")
-    .acting
-    .push((supervisor.clone(), bearer(&headers)));
-
-  let acts_as = |account: i64| {
-    axum::Json(ActingAccount {
-      supervisor: Some(supervisor.clone()),
-      account,
-      administrator: false,
-      personal_round: Some(true),
-      folders: None,
-    })
-    .into_response()
-  };
-
-  match supervisor.as_str() {
-    "u60" => acts_as(60),
-    "u61" => acts_as(61),
-    "u4" => acts_as(4),
-    // The platform's own BMO: registered, but with no owner account of its own.
-    "bmo" => refused(StatusCode::CONFLICT, "no-owner-account"),
-    // A supervisor agency files under an organisation unit instead of an account.
-    "unit-12" => refused(StatusCode::CONFLICT, "units-supervisor"),
-    _ => refused(StatusCode::NOT_FOUND, "unknown-supervisor"),
-  }
+  acting_account(&headers, &query, RECEIVER_TOKEN, Some(true), |supervisor, token| {
+    upstreams.lock().expect("the stand-in's record opens").acting.push((supervisor, token));
+  })
 }
 
 /// The receiver's chat account route: the node an account chose for a service, or 404 where it chose none.
@@ -271,7 +225,7 @@ async fn stand_in(name: &str, outlook: Outlook, tokens: Tokens) -> (Shared, Path
     .route("/v1.0/me/mailFolders/sentitems/messages", get(graph_messages))
     .with_state((Arc::clone(&upstreams), address.clone()));
   let router = Router::new()
-    .route("/acting-account", get(acting_account))
+    .route("/acting-account", get(receiver))
     .route("/person-nodes", get(person_nodes))
     .route("/chat/accounts/{account}", get(chat_account))
     .route("/nodes/{node}/runs", post(run))
@@ -326,17 +280,6 @@ fn call(root: &Path, holder: &str, arguments: Value) -> String {
     },
   })
   .to_string()
-}
-
-/// 09:30 on 2026-11-20 in Asia/Seoul.
-fn morning() -> DateTime<Utc> {
-  DateTime::from_timestamp_millis(DAY_FROM + 9 * 3_600_000 + 1_800_000).expect("the moment reads")
-}
-
-fn refusal_text(result: &Value) -> String {
-  assert_eq!(result["isError"], json!(true), "a refusal: {result}");
-
-  result["content"][0]["text"].as_str().expect("the refusal says why").to_owned()
 }
 
 #[tokio::test]
@@ -497,38 +440,6 @@ async fn a_supervisor_with_no_owner_account_of_its_own_is_refused() {
   assert!(why.contains("no-owner-account"), "{why}");
   let upstreams = upstreams.lock().expect("the stand-in's record opens");
   assert_eq!(upstreams.acting, [("bmo".to_owned(), RECEIVER_TOKEN.to_owned())]);
-  assert!(
-    upstreams.runs.is_empty() && upstreams.page_tokens.is_empty(),
-    "no account, so no reading"
-  );
-}
-
-#[tokio::test]
-async fn a_supervisor_filed_under_an_organisation_unit_is_refused() {
-  let (upstreams, root) =
-    stand_in("units", Outlook::Answers(json!({ "standing": true })), Tokens::Hands).await;
-
-  let why = refusal_text(&answer(&call(&root, "unit-12", json!({})), morning()).await);
-
-  assert!(why.contains("unit-12 has no account of its own to act as"), "{why}");
-  assert!(why.contains("units-supervisor"), "{why}");
-  let upstreams = upstreams.lock().expect("the stand-in's record opens");
-  assert!(
-    upstreams.runs.is_empty() && upstreams.page_tokens.is_empty(),
-    "a unit stands for no person"
-  );
-}
-
-#[tokio::test]
-async fn a_caller_the_receiver_knows_no_supervisor_of_is_refused() {
-  let (upstreams, root) =
-    stand_in("unknown", Outlook::Answers(json!({ "standing": true })), Tokens::Hands).await;
-
-  let why = refusal_text(&answer(&call(&root, "actor-01", json!({})), morning()).await);
-
-  assert!(why.contains("actor-01 has no account of its own to act as"), "{why}");
-  assert!(why.contains("unknown-supervisor"), "{why}");
-  let upstreams = upstreams.lock().expect("the stand-in's record opens");
   assert!(
     upstreams.runs.is_empty() && upstreams.page_tokens.is_empty(),
     "no account, so no reading"

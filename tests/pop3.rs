@@ -6,8 +6,7 @@
 //! the service's own rows, and an account removed with every row the store held for it. A server of RFC 1939
 //! alone, answering neither `CAPA` nor `TOP`, is read all the same; nothing is ever deleted from the maildrop.
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -19,15 +18,16 @@ use bmo_mail::secrets::Secrets;
 use bmo_mail::settings::Settings;
 use bmo_mail::store::Store;
 use bmo_mail::wire::{
-  DraftPatch, EventQuery, Fields, Mailbox, Message, MessagePatch, MessageQuery, NewAccount, NewDraft,
-  NewLabel, NewReceipt, NewRule, NewRuleRun, NewSend, NewServer, PartKind, Protocol, RuleMatching,
-  Security, SendState,
+  DraftPatch, EventQuery, Mailbox, Message, MessagePatch, MessageQuery, NewAccount, NewDraft, NewLabel,
+  NewReceipt, NewRule, NewRuleRun, NewSend, NewServer, PartKind, Protocol, RuleMatching, Security,
+  SendState,
 };
 use bmo_mail::wording::Wording;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::relations::stand_in;
+use crate::support::{self, fields, scratch};
 
 const TOKEN: &str = "test-token";
 const OWNER: &str = "21";
@@ -74,28 +74,11 @@ struct Submitted {
   messages: Vec<(Vec<String>, String)>,
 }
 
-fn scratch(name: &str) -> PathBuf {
-  let _ = tokio_rustls::rustls::crypto::ring::default_provider().install_default();
-  let folder = std::env::temp_dir().join(format!("bmo-mail-pop3-{}-{name}", std::process::id()));
-  let _ = std::fs::remove_dir_all(&folder);
-  std::fs::create_dir_all(&folder).expect("the scratch folder is made");
-
-  folder
-}
-
 fn settings(folder: &Path, account_service: &[(&str, String)]) -> Settings {
-  let mut environment = HashMap::from([
-    ("BMO_MAIL_SERVER__TOKEN".to_owned(), TOKEN.to_owned()),
-    ("BMO_MAIL_POP3__POLL_MS".to_owned(), POLL_MS.to_owned()),
-  ]);
+  let mut keys = vec![("BMO_MAIL_POP3__POLL_MS", POLL_MS.to_owned())];
 
-  environment.extend(account_service.iter().map(|(key, value)| ((*key).to_owned(), value.clone())));
-
-  Settings::read(folder, Some(environment)).expect("the settings read")
-}
-
-fn fields(pairs: &[(&str, &str)]) -> Fields {
-  pairs.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect()
+  keys.extend(account_service.iter().cloned());
+  support::settings(folder, &keys)
 }
 
 async fn write(stream: &mut TcpStream, text: &str) -> bool {
@@ -293,7 +276,7 @@ struct Fixture {
 }
 
 async fn fixture(name: &str, messages: &[(&str, &str)], bare: bool) -> Fixture {
-  let folder = scratch(name);
+  let folder = scratch("pop3", name);
   let (_relations, account_service) = stand_in().await;
   let settings = settings(&folder, &account_service);
   let store = Store::open(&settings.store.path).await.expect("the store opens");

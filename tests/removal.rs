@@ -25,6 +25,7 @@ use sqlx::SqlitePool;
 use sqlx::sqlite::SqliteConnectOptions;
 
 use crate::relations::{Relations, keys, no_unit, routes, serve};
+use crate::support::scratch;
 
 const TOKEN: &str = "test-token";
 const CONSOLE: &str = "console-token";
@@ -33,13 +34,6 @@ const GOING: &str = "7";
 const STAYING: &str = "8";
 /// The person removing: the account service answers they govern what each test grants them.
 const REMOVER: &str = "1";
-
-fn scratch(name: &str) -> PathBuf {
-  let folder = std::env::temp_dir().join(format!("bmo-mail-removal-{}-{name}", std::process::id()));
-  let _ = std::fs::remove_dir_all(&folder);
-  std::fs::create_dir_all(&folder).expect("the scratch folder is made");
-  folder
-}
 
 /// The account service as a removal asks it: its relations, and a delegation chain on which the remover alone
 /// writes a unit's link.
@@ -140,7 +134,7 @@ async fn called(
 
 #[tokio::test]
 async fn an_owners_accounts_and_own_servers_go_and_nothing_else_does() {
-  let folder = scratch("owner");
+  let folder = scratch("removal", "owner");
   let (address, path, relations) = service(&folder).await;
   let going = MailClient::new(&address, TOKEN).acting_for(GOING);
   let staying = MailClient::new(&address, TOKEN).acting_for(STAYING);
@@ -211,7 +205,7 @@ async fn an_owners_accounts_and_own_servers_go_and_nothing_else_does() {
 
 #[tokio::test]
 async fn a_units_servers_go_but_one_an_account_stands_on_stays() {
-  let folder = scratch("unit");
+  let folder = scratch("removal", "unit");
   let (address, path, _relations) = service(&folder).await;
   let pool = SqlitePool::connect_with(SqliteConnectOptions::new().filename(&path)).await.unwrap();
   let mut ids = Vec::new();
@@ -244,7 +238,7 @@ async fn a_units_servers_go_but_one_an_account_stands_on_stays() {
 
 #[tokio::test]
 async fn a_removal_names_who_removes_and_a_key() {
-  let folder = scratch("refused");
+  let folder = scratch("removal", "refused");
   let (address, _, _relations) = service(&folder).await;
   let (status, _) = called(&address, reqwest::Method::DELETE, "/owners/7", CONSOLE, None).await;
   assert_eq!(status, 403, "a removal names the person removing");

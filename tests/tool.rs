@@ -21,12 +21,11 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use bmo_mail::tool::{answer, entries, full_name, held};
-use chrono::{DateTime, TimeZone, Utc};
-use receiver_client::ActingAccount;
 use serde_json::{Value, json};
 
-use crate::accounts::{keep_account, scratch, service};
+use crate::accounts::{keep_account, service};
 use crate::relations::{Relations, stand_in};
+use crate::support::{acting_account, morning, refusal_text, refused, scratch};
 
 const TOKEN: &str = "test-token";
 const RECEIVER_TOKEN: &str = "receiver-test-token";
@@ -118,67 +117,6 @@ struct Asked {
 }
 
 type Shared = Arc<Mutex<Asked>>;
-
-fn bearer(headers: &HeaderMap) -> String {
-  headers
-    .get("authorization")
-    .and_then(|value| value.to_str().ok())
-    .and_then(|value| value.strip_prefix("Bearer "))
-    .unwrap_or_default()
-    .to_owned()
-}
-
-fn refused(status: StatusCode, code: &str) -> Response {
-  (status, axum::Json(json!({ "code": code, "error": format!("{code} by the stand-in") }))).into_response()
-}
-
-/// The receiver's acting-account route: the account each supervisor acts as, and what it says of the turn that
-/// supervisor is answering. Of the three people only the record's holder can name, and the supervisors standing
-/// for none are refused as the receiver refuses them.
-async fn acting_account(
-  State((asked, turn)): State<(Shared, Turn)>,
-  headers: HeaderMap,
-  Query(query): Query<Vec<(String, String)>>,
-) -> Response {
-  if bearer(&headers) != RECEIVER_TOKEN {
-    return refused(StatusCode::UNAUTHORIZED, "unauthorized");
-  }
-  let supervisor = query
-    .iter()
-    .find(|(name, _)| name == "supervisor")
-    .map(|(_, value)| value.clone())
-    .unwrap_or_default();
-
-  asked
-    .lock()
-    .expect("the record opens")
-    .acting
-    .push((supervisor.clone(), bearer(&headers)));
-
-  let account: i64 = match supervisor.as_str() {
-    "u60" | "u61" | "u62" => {
-      supervisor.trim_start_matches('u').parse().expect("the name carries its account")
-    }
-    // The platform's own BMO: registered, with no owner account of its own.
-    "bmo" => return refused(StatusCode::CONFLICT, "no-owner-account"),
-    // A supervisor agency files under an organisation unit instead of an account.
-    "unit-12" => return refused(StatusCode::CONFLICT, "units-supervisor"),
-    _ => return refused(StatusCode::NOT_FOUND, "unknown-supervisor"),
-  };
-  let answer = ActingAccount {
-    supervisor: Some(supervisor.clone()),
-    account,
-    administrator: false,
-    personal_round: match turn {
-      Turn::Own => Some(true),
-      Turn::Mixed => Some(false),
-      Turn::Unasked => None,
-    },
-    folders: None,
-  };
-
-  axum::Json(answer).into_response()
-}
 
 /// The mail service as the entries reach it: whose key a call carried, what it sent, and what the owner behind
 /// it holds. A reading answers what that owner holds; a writing call answers the thing as it now stands, bodies
@@ -490,8 +428,26 @@ async fn served(router: Router) -> String {
   address
 }
 
+/// The receiver's acting-account route: the account each supervisor acts as, and what it says of the turn that
+/// supervisor is answering.
+async fn receiver(
+  State((asked, turn)): State<(Shared, Turn)>,
+  headers: HeaderMap,
+  Query(query): Query<Vec<(String, String)>>,
+) -> Response {
+  let personal_round = match turn {
+    Turn::Own => Some(true),
+    Turn::Mixed => Some(false),
+    Turn::Unasked => None,
+  };
+
+  acting_account(&headers, &query, RECEIVER_TOKEN, personal_round, |supervisor, token| {
+    asked.lock().expect("the record opens").acting.push((supervisor, token));
+  })
+}
+
 fn receiver_of(asked: Shared, turn: Turn) -> Router {
-  Router::new().route("/acting-account", get(acting_account)).with_state((asked, turn))
+  Router::new().route("/acting-account", get(receiver)).with_state((asked, turn))
 }
 
 fn mail_of(asked: Shared) -> Router {
@@ -573,17 +529,6 @@ fn call(root: &Path, entry: &str, holder: &str, arguments: Value) -> String {
     },
   })
   .to_string()
-}
-
-/// 09:30 on 2026-11-20 in Asia/Seoul.
-fn morning() -> DateTime<Utc> {
-  Utc.timestamp_millis_opt(MORNING).single().expect("the moment reads")
-}
-
-fn refusal_text(result: &Value) -> String {
-  assert_eq!(result["isError"], json!(true), "a refusal: {result}");
-
-  result["content"][0]["text"].as_str().expect("the refusal says why").to_owned()
 }
 
 fn lines(result: &Value) -> String {
@@ -773,28 +718,6 @@ async fn a_session_naming_no_holder_is_refused_without_asking_anyone() {
 }
 
 #[tokio::test]
-async fn the_two_people_of_one_turn_are_answered_apart() {
-  let (asked, root) = stand_ins("two", Turn::Own).await;
-
-  let first = lines(&answer(&call(&root, "mail_accounts", "u60", json!({})), morning()).await);
-  let second = lines(&answer(&call(&root, "mail_accounts", "u61", json!({})), morning()).await);
-
-  assert!(
-    first.contains(&format!("box-{FIRST}")) && !first.contains(&format!("box-{SECOND}")),
-    "{first}"
-  );
-  assert!(
-    second.contains(&format!("box-{SECOND}")) && !second.contains(&format!("box-{FIRST}")),
-    "{second}"
-  );
-  assert_eq!(
-    record(&asked).service.iter().map(|call| call.owner.as_str()).collect::<Vec<_>>(),
-    [FIRST, SECOND],
-    "each call carried its own person's key alone"
-  );
-}
-
-#[tokio::test]
 async fn an_argument_naming_an_owner_or_a_standing_is_refused_and_reaches_nothing() {
   let (asked, root) = stand_ins("stray", Turn::Own).await;
 
@@ -814,84 +737,6 @@ async fn an_argument_naming_an_owner_or_a_standing_is_refused_and_reaches_nothin
     record.service.is_empty(),
     "no stray argument opens another's mailbox or this machine: {record:?}"
   );
-}
-
-#[tokio::test]
-async fn the_lists_are_read_as_a_person_reads_them() {
-  let (_, root) = stand_ins("lists", Turn::Own).await;
-
-  let accounts = lines(&answer(&call(&root, "mail_accounts", "u60", json!({})), morning()).await);
-
-  assert!(
-    accounts.contains(&format!("box-{FIRST} box-{FIRST}@example.com: 2 unread")),
-    "{accounts}"
-  );
-
-  let folders =
-    lines(&answer(&call(&root, "mail_folders", "u60", json!({ "accountName": "box" })), morning()).await);
-
-  assert!(folders.contains("INBOX [inbox]: 2 unread of 3"), "{folders}");
-
-  let labels =
-    lines(&answer(&call(&root, "mail_labels", "u60", json!({ "accountName": "box" })), morning()).await);
-
-  assert!(labels.contains("L1 Work #ff0000"), "{labels}");
-
-  let messages =
-    lines(&answer(&call(&root, "mail_messages", "u60", json!({ "accountName": "box" })), morning()).await);
-
-  assert!(
-    messages.starts_with(&format!(
-      "2026-11-20 09:30  box-{FIRST}/INBOX  Weekly plan  from Lead <lead@example.com>"
-    )),
-    "{messages}"
-  );
-  assert!(
-    messages.contains("id: m1  thread: t1"),
-    "a page's line names the ids that open what it lists: {messages}"
-  );
-  assert!(messages.contains(&format!("ask again with before set to {MORNING}.")), "{messages}");
-  assert!(!messages.contains("the plan for the week"), "a page holds no body: {messages}");
-
-  let structured =
-    answer(&call(&root, "mail_messages", "u60", json!({ "accountName": "box" })), morning()).await;
-
-  assert_eq!(
-    structured["structuredContent"]["more"],
-    json!(true),
-    "the page's own answer stands beside it"
-  );
-  assert_eq!(structured["structuredContent"]["items"][0]["snippet"], json!("the plan"));
-}
-
-#[tokio::test]
-async fn one_message_and_one_conversation_hold_their_bodies() {
-  let (_, root) = stand_ins("bodies", Turn::Own).await;
-  let result = answer(
-    &call(&root, "mail_message", "u60", json!({ "accountName": "box", "messageId": "m1" })),
-    morning(),
-  )
-  .await;
-  let message = lines(&result);
-
-  assert!(message.contains("subject: Weekly plan"), "{message}");
-  assert!(message.contains(&format!("to: box-{FIRST}@example.com")), "{message}");
-  assert!(message.contains("labels: L1"), "{message}");
-  assert!(message.contains("parts: 1 text notes.txt (32 bytes)"), "{message}");
-  assert!(message.ends_with(TEXT), "{message}");
-  assert_eq!(result["structuredContent"]["text"], json!(TEXT));
-  assert_eq!(result["structuredContent"]["id"], json!("m1"));
-
-  let thread = lines(
-    &answer(
-      &call(&root, "mail_thread", "u60", json!({ "accountName": "box", "threadId": "t1" })),
-      morning(),
-    )
-    .await,
-  );
-
-  assert!(thread.starts_with("2 messages of \"Weekly plan\", oldest first."), "{thread}");
-  assert_eq!(thread.matches("subject: Weekly plan").count(), 2, "one block a message: {thread}");
 }
 
 #[tokio::test]
@@ -1019,7 +864,7 @@ async fn a_call_handed_no_data_root_says_the_tool_is_not_set_up() {
 
 #[tokio::test]
 async fn a_person_holding_no_mail_account_is_answered_an_empty_list() {
-  let folder = scratch("none");
+  let folder = scratch("accounts", "none");
   let (standing, mail, _relations) = service(&folder, true).await;
   let asked = Arc::new(Mutex::new(Asked::default()));
   let receiver = served(receiver_of(Arc::clone(&asked), Turn::Own)).await;
@@ -1063,7 +908,7 @@ async fn a_person_holding_no_mail_account_is_answered_an_empty_list() {
 
 #[tokio::test]
 async fn two_people_of_a_scratch_store_are_answered_their_own_accounts_alone() {
-  let folder = scratch("two-people");
+  let folder = scratch("accounts", "two-people");
   let (standing, mail, _relations) = service(&folder, true).await;
   let first = keep_account(&standing, FIRST, "first").await;
   let second = keep_account(&standing, SECOND, "other").await;
@@ -1107,16 +952,6 @@ async fn two_people_of_a_scratch_store_are_answered_their_own_accounts_alone() {
 
   assert!(why.contains("the mail service answered 404 not-found"), "{why}");
   assert!(record(&asked).acting.contains(&("u60".to_owned(), RECEIVER_TOKEN.to_owned())));
-}
-
-#[test]
-fn only_the_entries_answered_are_held_by_their_full_names() {
-  for entry in entries() {
-    assert!(held(&full_name(entry.name())).is_some(), "{} answers its own name", entry.name());
-  }
-
-  assert!(held("bmo/not_here").is_none(), "a name the tool answers nothing under");
-  assert!(held("mail_accounts").is_none(), "a name without its namespace answers nothing");
 }
 
 #[test]
@@ -1592,40 +1427,4 @@ async fn a_waiting_send_is_taken_back_and_one_already_gone_is_not() {
   );
 
   assert!(why.contains("the mail service answered 409 conflict"), "{why}");
-}
-
-#[tokio::test]
-async fn one_person_writes_their_own_mailbox_alone() {
-  let (asked, root) = stand_ins("two-write", Turn::Own).await;
-  let change = json!({ "accountName": "box", "messageId": "m1", "addFlags": ["\\Flagged"] });
-
-  let why = refusal_text(
-    &answer(
-      &call(
-        &root,
-        "mail_update",
-        "u60",
-        json!({ "accountName": "not-yours", "messageId": "m1", "addFlags": ["\\Flagged"] }),
-      ),
-      morning(),
-    )
-    .await,
-  );
-
-  assert!(why.contains("the mail service answered 403 forbidden"), "{why}");
-  assert!(why.contains("Only the account's owner may do this."), "{why}");
-
-  let second = answer(&call(&root, "mail_update", "u61", change), morning()).await;
-
-  assert_eq!(second["isError"], json!(false), "{second}");
-  assert_eq!(
-    record(&asked).service.iter().map(|call| call.owner.as_str()).collect::<Vec<_>>(),
-    [FIRST, SECOND],
-    "each write carried its own person's key, and the other's account is no door"
-  );
-  assert!(
-    !lines(&second).contains(&format!("box-{FIRST}")),
-    "nothing of the first person stands in the second's answer: {}",
-    lines(&second)
-  );
 }

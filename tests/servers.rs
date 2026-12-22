@@ -3,7 +3,7 @@
 //! delegation chain offers them, an account choosing among them; and the account service's system send.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
@@ -16,7 +16,6 @@ use bmo_mail::client::{ClientFailure, MailClient};
 use bmo_mail::http::{Standing, router};
 use bmo_mail::relations::server_object;
 use bmo_mail::secrets::Secrets;
-use bmo_mail::settings::Settings;
 use bmo_mail::store::Store;
 use bmo_mail::wire::{
   Direction, Fields, NewAccount, NewServer, NewServerTest, NewSystemMail, Protocol, Security, ServerAuth,
@@ -28,6 +27,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::relations::{Relations, no_unit, routes};
+use crate::support::{answered, closed_port, scratch, settings};
 
 const TOKEN: &str = "test-token";
 const SYSTEM_TOKEN: &str = "system-mail-token";
@@ -38,43 +38,6 @@ const MEMBER: &str = "8";
 const PLATFORM_WRITER: &str = "6";
 const STRANGER: &str = "99";
 const SOMEONE_ELSE: &str = "9";
-
-fn provider() {
-  let _ = tokio_rustls::rustls::crypto::ring::default_provider().install_default();
-}
-
-fn scratch(name: &str) -> PathBuf {
-  provider();
-
-  let folder = std::env::temp_dir().join(format!("bmo-mail-servers-{}-{name}", std::process::id()));
-  let _ = std::fs::remove_dir_all(&folder);
-  std::fs::create_dir_all(&folder).expect("the scratch folder is made");
-
-  folder
-}
-
-fn settings(folder: &Path, keys: &[(&str, String)]) -> Settings {
-  let mut environment = HashMap::from([("BMO_MAIL_SERVER__TOKEN".to_owned(), TOKEN.to_owned())]);
-
-  environment.extend(keys.iter().map(|(key, value)| ((*key).to_owned(), value.clone())));
-
-  Settings::read(folder, Some(environment)).expect("the settings read")
-}
-
-fn closed_port() -> u16 {
-  let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port is taken");
-
-  listener.local_addr().expect("the port is known").port()
-}
-
-fn refused(failure: ClientFailure) -> (u16, String) {
-  match failure {
-    ClientFailure::Answered { status, answer, .. } => {
-      (status, answer.map(|one| one.code).unwrap_or_default())
-    }
-    other => panic!("the call was not answered: {other}"),
-  }
-}
 
 /// The sentence a refusal came back with, for a check on what it names.
 fn reason(failure: &ClientFailure) -> String {
@@ -219,7 +182,7 @@ async fn account_service(chain: Shared) -> (String, Relations) {
 
 #[tokio::test]
 async fn an_owner_reaches_their_organisations_servers_first_and_an_account_chooses_among_them() {
-  let folder = scratch("reach");
+  let folder = scratch("servers", "reach");
   let chain: Shared = Arc::default();
   let (accounts_address, relations) = account_service(Arc::clone(&chain)).await;
   let (standing, address) = service(
@@ -264,7 +227,7 @@ async fn an_owner_reaches_their_organisations_servers_first_and_an_account_choos
     "a link's list is written on the chain in the name of the one changing it"
   );
   assert_eq!(
-    refused(member.create_server(&plain(Protocol::Imap, port, Some("unit:1"))).await.unwrap_err()),
+    answered(member.create_server(&plain(Protocol::Imap, port, Some("unit:1"))).await.unwrap_err()),
     (403, "forbidden".into())
   );
   assert!(
@@ -310,7 +273,7 @@ async fn an_owner_reaches_their_organisations_servers_first_and_an_account_choos
       .may_change
   );
   assert_eq!(
-    refused(
+    answered(
       member
         .servers(&ServerQuery {
           direction: None,
@@ -335,16 +298,16 @@ async fn an_owner_reaches_their_organisations_servers_first_and_an_account_choos
   let stranger_own = as_who(SOMEONE_ELSE).create_server(&plain(Protocol::Imap, port, None)).await.unwrap();
 
   assert_eq!(
-    refused(member.create_account(&adding(company.id, team_smtp.id)).await.unwrap_err()),
+    answered(member.create_account(&adding(company.id, team_smtp.id)).await.unwrap_err()),
     (422, "sign-in-failed".into()),
     "an organisation's server is chosen, and the sign-in is what fails at a closed port"
   );
   assert_eq!(
-    refused(member.create_account(&adding(stranger_own.id, team_smtp.id)).await.unwrap_err()),
+    answered(member.create_account(&adding(stranger_own.id, team_smtp.id)).await.unwrap_err()),
     (422, "unknown-server".into())
   );
   assert_eq!(
-    refused(member.create_account(&adding(team_smtp.id, platform.id)).await.unwrap_err()),
+    answered(member.create_account(&adding(team_smtp.id, platform.id)).await.unwrap_err()),
     (422, "server-mismatch".into())
   );
 
@@ -381,9 +344,9 @@ async fn an_owner_reaches_their_organisations_servers_first_and_an_account_choos
     .expect("the account is kept");
 
   assert_eq!(member.server(own.id).await.unwrap().account_count, 1);
-  assert_eq!(refused(member.delete_server(own.id).await.unwrap_err()), (409, "server-in-use".into()));
+  assert_eq!(answered(member.delete_server(own.id).await.unwrap_err()), (409, "server-in-use".into()));
   assert_eq!(
-    refused(as_who(SOMEONE_ELSE).server(own.id).await.unwrap_err()),
+    answered(as_who(SOMEONE_ELSE).server(own.id).await.unwrap_err()),
     (404, "not-found".into())
   );
 
@@ -405,10 +368,10 @@ async fn an_owner_reaches_their_organisations_servers_first_and_an_account_choos
   assert_eq!(reached, [(stranger_own.id, true), (own.id, false)]);
   assert_eq!(given.server(own.id).await.expect("a given server is reached").id, own.id);
   assert_eq!(
-    refused(given.change_server(own.id, &ServerPatch::default()).await.unwrap_err()),
+    answered(given.change_server(own.id, &ServerPatch::default()).await.unwrap_err()),
     (403, "forbidden".into())
   );
-  assert_eq!(refused(given.delete_server(own.id).await.unwrap_err()), (403, "forbidden".into()));
+  assert_eq!(answered(given.delete_server(own.id).await.unwrap_err()), (403, "forbidden".into()));
 
   let renamed = member
     .change_server(
@@ -437,7 +400,7 @@ async fn an_owner_reaches_their_organisations_servers_first_and_an_account_choos
     "a change of a server reaches the account on it"
   );
   assert_eq!(
-    refused(member.change_server(platform.id, &ServerPatch::default()).await.unwrap_err()),
+    answered(member.change_server(platform.id, &ServerPatch::default()).await.unwrap_err()),
     (403, "forbidden".into())
   );
 
@@ -463,18 +426,18 @@ async fn an_owner_reaches_their_organisations_servers_first_and_an_account_choos
 
 #[tokio::test]
 async fn without_an_account_service_no_server_is_reached() {
-  let folder = scratch("alone");
+  let folder = scratch("servers", "alone");
   let (_standing, address) = service(&folder, &[]).await;
   let one = MailClient::new(&address, TOKEN).acting_for(MEMBER);
 
   assert_eq!(
-    refused(one.create_server(&plain(Protocol::Imap, closed_port(), None)).await.unwrap_err()),
+    answered(one.create_server(&plain(Protocol::Imap, closed_port(), None)).await.unwrap_err()),
     (503, "not-ready".into()),
     "who holds an own server is the account service's to say"
   );
 
   assert_eq!(
-    refused(
+    answered(
       one
         .create_server(&plain(Protocol::Imap, closed_port(), Some("platform")))
         .await
@@ -483,11 +446,11 @@ async fn without_an_account_service_no_server_is_reached() {
     (503, "not-ready".into())
   );
   assert_eq!(
-    refused(one.servers(&ServerQuery::default()).await.unwrap_err()),
+    answered(one.servers(&ServerQuery::default()).await.unwrap_err()),
     (503, "not-ready".into())
   );
   assert_eq!(
-    refused(
+    answered(
       one
         .create_server(&NewServer {
           security: Some(Security::Starttls),
@@ -574,7 +537,7 @@ async fn submission(logins: &[&str], kept: Arc<Mutex<Vec<(String, String)>>>) ->
 
 #[tokio::test]
 async fn the_account_service_sends_system_mail_through_a_platform_server_with_a_named_secret() {
-  let folder = scratch("system");
+  let folder = scratch("servers", "system");
   let secrets = folder.join("env");
 
   std::fs::create_dir_all(&secrets).unwrap();
@@ -604,11 +567,11 @@ async fn the_account_service_sends_system_mail_through_a_platform_server_with_a_
   let system = MailClient::new(&address, SYSTEM_TOKEN);
 
   assert_eq!(
-    refused(MailClient::new(&address, "wrong").outgoing_servers().await.unwrap_err()),
+    answered(MailClient::new(&address, "wrong").outgoing_servers().await.unwrap_err()),
     (403, "forbidden".into())
   );
   assert_eq!(
-    refused(
+    answered(
       MailClient::new(&address, SYSTEM_TOKEN)
         .acting_for(PLATFORM_WRITER)
         .servers(&ServerQuery::default())
@@ -654,7 +617,7 @@ async fn the_account_service_sends_system_mail_through_a_platform_server_with_a_
   }
 
   assert_eq!(
-    refused(system.send_system_mail(&mail(own.id, Some("system-mailer"))).await.unwrap_err()),
+    answered(system.send_system_mail(&mail(own.id, Some("system-mailer"))).await.unwrap_err()),
     (422, "unknown-server".into()),
     "an owner's own server is none of the platform's"
   );
@@ -668,12 +631,12 @@ async fn the_account_service_sends_system_mail_through_a_platform_server_with_a_
     .unwrap();
 
   assert_eq!(
-    refused(system.send_system_mail(&mail(unit.id, Some("system-mailer"))).await.unwrap_err()),
+    answered(system.send_system_mail(&mail(unit.id, Some("system-mailer"))).await.unwrap_err()),
     (422, "unknown-server".into()),
     "a company's or a unit's server is none of the platform's"
   );
   assert_eq!(
-    refused(system.send_system_mail(&mail(incoming.id, Some("system-mailer"))).await.unwrap_err()),
+    answered(system.send_system_mail(&mail(incoming.id, Some("system-mailer"))).await.unwrap_err()),
     (422, "unknown-server".into()),
     "the platform's incoming server sends nothing"
   );
@@ -691,23 +654,23 @@ async fn the_account_service_sends_system_mail_through_a_platform_server_with_a_
   );
   assert_eq!(kept.lock().unwrap().len(), 1, "nothing refused reached a server");
   assert_eq!(
-    refused(system.send_system_mail(&mail(platform.id, Some("../env"))).await.unwrap_err()),
+    answered(system.send_system_mail(&mail(platform.id, Some("../env"))).await.unwrap_err()),
     (422, "unknown-secret".into())
   );
   assert_eq!(
-    refused(system.send_system_mail(&mail(platform.id, None)).await.unwrap_err()),
+    answered(system.send_system_mail(&mail(platform.id, None)).await.unwrap_err()),
     (422, "unknown-secret".into()),
     "a server that signs in takes no send without a secret"
   );
   assert_eq!(
-    refused(system.send_system_mail(&mail(platform.id, Some("wrong-mailer"))).await.unwrap_err()),
+    answered(system.send_system_mail(&mail(platform.id, Some("wrong-mailer"))).await.unwrap_err()),
     (422, "sign-in-failed".into())
   );
 }
 
 #[tokio::test]
 async fn a_system_mail_signs_in_with_the_secret_at_a_unit_address() {
-  let folder = scratch("unit-address");
+  let folder = scratch("servers", "unit-address");
   let secrets = folder.join("env");
 
   std::fs::create_dir_all(secrets.join("units/7")).unwrap();
@@ -772,7 +735,7 @@ async fn a_system_mail_signs_in_with_the_secret_at_a_unit_address() {
     let failure = system.send_system_mail(&mail(named)).await.unwrap_err();
     let why = reason(&failure);
 
-    assert_eq!(refused(failure), (422, "unknown-secret".into()), "{named} does not stand");
+    assert_eq!(answered(failure), (422, "unknown-secret".into()), "{named} does not stand");
     assert!(why.contains(named), "the refusal names the address: {why}");
   }
 
@@ -782,7 +745,7 @@ async fn a_system_mail_signs_in_with_the_secret_at_a_unit_address() {
     let why = reason(&failure);
 
     assert_eq!(
-      refused(failure),
+      answered(failure),
       (422, "unknown-secret".into()),
       "{named} is no address the store gives"
     );

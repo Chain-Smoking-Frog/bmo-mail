@@ -3,22 +3,14 @@
 //! the account service fails and given up where it refuses (`docs/api.md`, 「Who calls」).
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use bmo_mail::declared::{declare, lines};
 use bmo_mail::settings::Settings;
 
 use crate::relations::keys;
-use crate::support::{KEY_OWN, keep_key, stand_accounts};
-
-fn scratch(name: &str) -> PathBuf {
-  let folder = std::env::temp_dir().join(format!("bmo-mail-declared-{}-{name}", std::process::id()));
-  let _ = std::fs::remove_dir_all(&folder);
-  std::fs::create_dir_all(&folder).expect("the scratch folder is made");
-
-  folder
-}
+use crate::support::{KEY_OWN, keep_key, scratch, stand_accounts};
 
 fn settings(folder: &Path, address: String) -> Settings {
   let mut given: HashMap<String, String> =
@@ -60,7 +52,7 @@ fn every_line_stands_in_mails_own_namespace_with_a_subject_a_declaration_may_nam
 
 #[tokio::test]
 async fn mail_declares_its_lines_under_its_key_asking_again_while_the_account_service_fails() {
-  let folder = scratch("declare");
+  let folder = scratch("declared", "declare");
   let (accounts, stood) = stand_accounts().await;
 
   keep_key(&folder, KEY_OWN);
@@ -78,7 +70,7 @@ async fn mail_declares_its_lines_under_its_key_asking_again_while_the_account_se
 
 #[tokio::test]
 async fn a_refused_declaration_and_mail_with_no_key_ask_no_further() {
-  let folder = scratch("refused");
+  let folder = scratch("declared", "refused");
   let (accounts, stood) = stand_accounts().await;
   let settings = settings(&folder, accounts);
 

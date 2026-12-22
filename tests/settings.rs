@@ -1,16 +1,10 @@
 //! The settings read at start: a credential file that is named and does not read stops the start naming it.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 use bmo_mail::settings::{Settings, SettingsError};
 
-fn scratch(name: &str) -> PathBuf {
-  let folder = std::env::temp_dir().join(format!("bmo-mail-settings-{}-{name}", std::process::id()));
-  let _ = std::fs::remove_dir_all(&folder);
-  std::fs::create_dir_all(&folder).expect("the scratch folder is made");
-  folder
-}
+use crate::support::scratch;
 
 fn environment(pairs: &[(&str, &str)]) -> HashMap<String, String> {
   let mut all = HashMap::from([("BMO_MAIL_SERVER__TOKEN".to_owned(), "test-token".to_owned())]);
@@ -21,7 +15,7 @@ fn environment(pairs: &[(&str, &str)]) -> HashMap<String, String> {
 
 #[test]
 fn a_system_mail_token_file_that_does_not_read_stops_the_start_naming_the_file() {
-  let folder = scratch("token-file");
+  let folder = scratch("settings", "token-file");
   let named = environment(&[("BMO_MAIL_SYSTEM_MAIL__TOKEN_FILE", "system.token")]);
   let file = folder.join("system.token");
 

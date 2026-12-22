@@ -2,17 +2,15 @@
 //! their routes, a person reaching the accounts the account service answers they hold a relation on and no
 //! other, their secrets sealed at rest, and each owner relation written once.
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use bmo_mail::accounts::{Account, Keeping};
-use bmo_mail::client::{ClientFailure, MailClient};
+use bmo_mail::client::MailClient;
 use bmo_mail::http::{Standing, router};
 use bmo_mail::relations::account_object;
 use bmo_mail::secrets::{Secrets, SecretsError};
 use bmo_mail::servers::{ServerDraft, ServerFields, keep, own_holder};
-use bmo_mail::settings::Settings;
 use bmo_mail::store::Store;
 use bmo_mail::wire::{
   AccountPatch, EventQuery, Fields, ListQuery, NewAccount, NewAuthorization, NewServer, Protocol, Security,
@@ -20,48 +18,12 @@ use bmo_mail::wire::{
 use bmo_mail::wording::Wording;
 
 use crate::relations::{Relations, stand_in};
+use crate::support::{answered, closed_port, fields, scratch, settings};
 
 const TOKEN: &str = "test-token";
 const OWNER: &str = "11";
 const OTHER: &str = "12";
 const KEY: [u8; 32] = [7; 32];
-
-/// Chooses the one crypto provider every TLS client of the service runs on, as the binary does at start.
-fn provider() {
-  let _ = tokio_rustls::rustls::crypto::ring::default_provider().install_default();
-}
-
-/// A scratch folder of its own, taken down where one stands: `pub` for the other test modules that boot a
-/// service of their own beside these routes.
-pub fn scratch(name: &str) -> PathBuf {
-  provider();
-
-  let folder = std::env::temp_dir().join(format!("bmo-mail-accounts-{}-{name}", std::process::id()));
-  let _ = std::fs::remove_dir_all(&folder);
-  std::fs::create_dir_all(&folder).expect("the scratch folder is made");
-
-  folder
-}
-
-/// The settings of a service in `folder`: its token, and the given keys besides, as the environment sets them.
-fn settings(folder: &Path, keys: &[(&str, String)]) -> Settings {
-  let mut environment = HashMap::from([("BMO_MAIL_SERVER__TOKEN".to_owned(), TOKEN.to_owned())]);
-
-  environment.extend(keys.iter().map(|(key, value)| ((*key).to_owned(), value.clone())));
-
-  Settings::read(folder, Some(environment)).expect("the settings read")
-}
-
-/// A port on this machine nothing listens on, so a sign-in there is refused at once.
-fn closed_port() -> u16 {
-  let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port is taken");
-
-  listener.local_addr().expect("the port is known").port()
-}
-
-fn fields(pairs: &[(&str, &str)]) -> Fields {
-  pairs.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect()
-}
 
 /// A server of a protocol on this machine, plain, at a port nothing listens on.
 fn unanswered(protocol: Protocol) -> NewServer {
@@ -121,16 +83,6 @@ pub async fn service(folder: &Path, sealing: bool) -> (Arc<Standing>, String, Re
   (standing, address, relations)
 }
 
-/// The status and code a refused call answered.
-fn refused(failure: ClientFailure) -> (u16, String) {
-  match failure {
-    ClientFailure::Answered { status, answer, .. } => {
-      (status, answer.map(|one| one.code).unwrap_or_default())
-    }
-    other => panic!("the call was not answered: {other}"),
-  }
-}
-
 /// An account kept in the store under an owner key, the person it names written its owner on the account
 /// service, its servers standing at ports that answer nothing: `pub` for the other test modules, which need a
 /// person's own account without signing in anywhere.
@@ -188,7 +140,7 @@ fn base64_of(bytes: &[u8]) -> String {
 
 #[tokio::test]
 async fn the_routes_add_change_and_remove_an_owners_accounts() {
-  let folder = scratch("routes");
+  let folder = scratch("accounts", "routes");
   let (standing, address, relations) = service(&folder, true).await;
   let anybody = MailClient::new(&address, TOKEN);
   let one = MailClient::new(&address, TOKEN).acting_for(OWNER);
@@ -199,7 +151,7 @@ async fn the_routes_add_change_and_remove_an_owners_accounts() {
     ["imap-smtp", "pop3-smtp"]
   );
   assert_eq!(
-    refused(anybody.accounts(&ListQuery::default()).await.unwrap_err()),
+    answered(anybody.accounts(&ListQuery::default()).await.unwrap_err()),
     (403, "forbidden".into())
   );
 
@@ -220,11 +172,11 @@ async fn the_routes_add_change_and_remove_an_owners_accounts() {
   };
 
   assert_eq!(
-    refused(one.create_account(&adding("gmail")).await.unwrap_err()),
+    answered(one.create_account(&adding("gmail")).await.unwrap_err()),
     (422, "unknown-kind".into())
   );
   assert_eq!(
-    refused(one.create_account(&adding("imap-smtp")).await.unwrap_err()),
+    answered(one.create_account(&adding("imap-smtp")).await.unwrap_err()),
     (422, "sign-in-failed".into())
   );
 
@@ -232,13 +184,13 @@ async fn the_routes_add_change_and_remove_an_owners_accounts() {
 
   no_password.secrets = None;
   assert_eq!(
-    refused(one.create_account(&no_password).await.unwrap_err()),
+    answered(one.create_account(&no_password).await.unwrap_err()),
     (400, "bad-request".into())
   );
 
   keep_account(&standing, OWNER, "first").await;
   assert_eq!(
-    refused(one.create_account(&adding("imap-smtp")).await.unwrap_err()),
+    answered(one.create_account(&adding("imap-smtp")).await.unwrap_err()),
     (409, "conflict".into())
   );
 
@@ -248,11 +200,11 @@ async fn the_routes_add_change_and_remove_an_owners_accounts() {
   };
 
   assert_eq!(
-    refused(one.create_authorization(&asked("imap-smtp")).await.unwrap_err()),
+    answered(one.create_authorization(&asked("imap-smtp")).await.unwrap_err()),
     (422, "no-authorization".into())
   );
   assert_eq!(
-    refused(one.create_authorization(&asked("graph")).await.unwrap_err()),
+    answered(one.create_authorization(&asked("graph")).await.unwrap_err()),
     (422, "unknown-kind".into())
   );
 
@@ -281,7 +233,7 @@ async fn the_routes_add_change_and_remove_an_owners_accounts() {
 
   assert_eq!((renamed.name.as_str(), renamed.position), ("renamed", 1));
   assert_eq!(
-    refused(
+    answered(
       one
         .change_account(
           "renamed",
@@ -296,7 +248,7 @@ async fn the_routes_add_change_and_remove_an_owners_accounts() {
     (409, "conflict".into())
   );
   assert_eq!(
-    refused(
+    answered(
       one
         .change_account(
           "renamed",
@@ -337,7 +289,7 @@ async fn the_routes_add_change_and_remove_an_owners_accounts() {
 
 #[tokio::test]
 async fn one_owner_key_never_reaches_anothers_accounts() {
-  let folder = scratch("owners");
+  let folder = scratch("accounts", "owners");
   let (standing, address, _relations) = service(&folder, true).await;
   let one = MailClient::new(&address, TOKEN).acting_for(OWNER);
   let other = MailClient::new(&address, TOKEN).acting_for(OTHER);
@@ -356,12 +308,12 @@ async fn one_owner_key_never_reaches_anothers_accounts() {
 
   let not_found = (404, "not-found".to_owned());
 
-  assert_eq!(refused(other.account_of("own").await.unwrap_err()), not_found);
-  assert_eq!(refused(other.folders("own", &ListQuery::default()).await.unwrap_err()), not_found);
-  assert_eq!(refused(other.labels("own", &ListQuery::default()).await.unwrap_err()), not_found);
-  assert_eq!(refused(other.settings("own").await.unwrap_err()), not_found);
+  assert_eq!(answered(other.account_of("own").await.unwrap_err()), not_found);
+  assert_eq!(answered(other.folders("own", &ListQuery::default()).await.unwrap_err()), not_found);
+  assert_eq!(answered(other.labels("own", &ListQuery::default()).await.unwrap_err()), not_found);
+  assert_eq!(answered(other.settings("own").await.unwrap_err()), not_found);
   assert_eq!(
-    refused(
+    answered(
       other
         .change_account(
           "own",
@@ -375,7 +327,7 @@ async fn one_owner_key_never_reaches_anothers_accounts() {
     ),
     not_found
   );
-  assert_eq!(refused(other.delete_account("own").await.unwrap_err()), not_found);
+  assert_eq!(answered(other.delete_account("own").await.unwrap_err()), not_found);
 
   other.delete_account("shared").await.expect("the other owner's own account goes");
 
@@ -394,7 +346,7 @@ async fn one_owner_key_never_reaches_anothers_accounts() {
 
 #[tokio::test]
 async fn a_person_or_a_unit_given_an_account_reaches_it_and_only_its_owner_changes_it() {
-  let folder = scratch("members");
+  let folder = scratch("accounts", "members");
   let (standing, address, relations) = service(&folder, true).await;
   let one = MailClient::new(&address, TOKEN).acting_for(OWNER);
   let other = MailClient::new(&address, TOKEN).acting_for(OTHER);
@@ -422,7 +374,7 @@ async fn a_person_or_a_unit_given_an_account_reaches_it_and_only_its_owner_chang
   assert_eq!(names(placed.accounts(&ListQuery::default()).await.unwrap()), ["given"]);
   assert!(names(nobody.accounts(&ListQuery::default()).await.unwrap()).is_empty());
   assert_eq!(other.account_of("given").await.expect("a member reads the account").name, "given");
-  assert_eq!(refused(other.account_of("kept").await.unwrap_err()), (404, "not-found".into()));
+  assert_eq!(answered(other.account_of("kept").await.unwrap_err()), (404, "not-found".into()));
 
   let renaming = AccountPatch {
     name: Some("taken".to_owned()),
@@ -430,10 +382,10 @@ async fn a_person_or_a_unit_given_an_account_reaches_it_and_only_its_owner_chang
   };
 
   assert_eq!(
-    refused(other.change_account("given", &renaming).await.unwrap_err()),
+    answered(other.change_account("given", &renaming).await.unwrap_err()),
     (403, "forbidden".into())
   );
-  assert_eq!(refused(other.delete_account("given").await.unwrap_err()), (403, "forbidden".into()));
+  assert_eq!(answered(other.delete_account("given").await.unwrap_err()), (403, "forbidden".into()));
 
   one.change_account("given", &renaming).await.expect("the owner renames it");
 
@@ -448,7 +400,7 @@ async fn a_person_or_a_unit_given_an_account_reaches_it_and_only_its_owner_chang
 
 #[tokio::test]
 async fn a_service_without_a_key_keeps_no_account() {
-  let folder = scratch("unsealed");
+  let folder = scratch("accounts", "unsealed");
   let (_standing, address, _relations) = service(&folder, false).await;
   let one = MailClient::new(&address, TOKEN).acting_for(OWNER);
   let adding = NewAccount {
@@ -463,12 +415,12 @@ async fn a_service_without_a_key_keeps_no_account() {
   };
 
   assert!(one.accounts(&ListQuery::default()).await.unwrap().items.is_empty());
-  assert_eq!(refused(one.create_account(&adding).await.unwrap_err()), (503, "not-ready".into()));
+  assert_eq!(answered(one.create_account(&adding).await.unwrap_err()), (503, "not-ready".into()));
 }
 
 #[tokio::test]
 async fn an_account_without_its_kind_or_its_name_is_refused_naming_what_is_missing() {
-  let folder = scratch("unnamed");
+  let folder = scratch("accounts", "unnamed");
   let (_standing, address, _relations) = service(&folder, true).await;
   let one = MailClient::new(&address, TOKEN).acting_for(OWNER);
   let post = |body: serde_json::Value| {
@@ -530,7 +482,7 @@ async fn an_account_without_its_kind_or_its_name_is_refused_naming_what_is_missi
 
 #[tokio::test]
 async fn the_settling_pass_writes_each_owner_relation_once() {
-  let folder = scratch("settling");
+  let folder = scratch("accounts", "settling");
   let key_file = folder.join("mail-secrets.key");
 
   std::fs::write(&key_file, base64_of(&KEY)).expect("the key file is written");
