@@ -197,11 +197,13 @@ import { inject } from "vue";
 import { mailFailure } from "../../domain/mail-refusals";
 import { useIsland } from "bmo-ui/app/domain/island";
 import { usePainted } from "bmo-ui/app/domain/loading";
-import { useBackClose } from "bmo-ui/app/domain/layers";
-import { accountMoves, CREATE_KEY, mailPath, messagesOf, PAGE_MESSAGES, parseMailPath, ROLE_ICONS, ROLE_LABELS, selectBy, shortcutOf, viewFolder, viewRole, viewTitle } from "../../domain/mail";
-import { mailAccountKinds, mailAccounts, mailApi, pageQuery, roleFolder } from "../../domain/mail-api";
+import { accountMoves, CREATE_KEY, mailPath, PAGE_MESSAGES, shortcutOf, viewFolder, viewRole, viewTitle } from "../../domain/mail";
+import { useMailActions } from "../../domain/mail-actions";
+import { mailAccountKinds, mailAccounts, mailApi, pageQuery } from "../../domain/mail-api";
 import { finishAuthorization } from "../../domain/mail-authorization";
 import { loadMailEditor } from "../../domain/mail-editor-load";
+import { useMailPlace } from "../../domain/mail-place";
+import { useMailSending } from "../../domain/mail-sending";
 import { useMailStream } from "../../domain/mail-stream";
 import { useMailSummary } from "../../domain/mail-summary";
 import { countText } from "bmo-ui/app/domain/numbers";
@@ -210,9 +212,7 @@ import { FULL_SHEET, SPLIT_HANDLE } from "bmo-ui/app/domain/side-parts";
 
 import { conversationsOf, isRead, SEEN } from "../../../shared/mail";
 
-import type { MailListAction } from "../../components/MailList.vue";
-import type { MoveTarget, SelectKind } from "../../domain/mail";
-import type { MailAccount, MailAccountKind, MailConversation, MailEvent, MailFolder, MailLabel, MailMessage, MailSend, MailSettings } from "../../../shared/mail";
+import type { MailAccount, MailAccountKind, MailConversation, MailEvent, MailFolder, MailLabel, MailMessage, MailSettings } from "../../../shared/mail";
 import type { SplitterItem } from "@nuxt/ui";
 
 // The mail screen is one screen for every place inside it: the account, the folder, the search and
@@ -253,19 +253,12 @@ const listFailure = ref("");
 const loading = ref(false);
 const threadMessages = ref<MailMessage[] | null>(null);
 const threadFailure = ref("");
-const selected = ref(new Set<string>());
-const focused = ref(-1);
-const choosing = ref(false);
 const navDrawer = ref(false);
 const navFolded = ref(false);
 const accountsOpen = ref(false);
 const accountsDirty = ref(false);
 const settingsOpen = ref(false);
 const settingsDirty = ref(false);
-const spamAsk = ref(false);
-const spamSenders = ref(false);
-const acting = ref(false);
-const markingRead = ref(false);
 const settings = ref<MailSettings | null>(null);
 
 const showImages = computed(() => settings.value?.showImages === true);
@@ -275,34 +268,11 @@ const showImages = computed(() => settings.value?.showImages === true);
 // puts its messages up rather than a skeleton. It is this visit's own and is dropped with the page.
 const threadsRead = new Map<string, MailMessage[]>();
 
-// The cursor each page of this visit was read from, by its number, so stepping back a page asks the
-// same messages again. A page opened from a link has no pages before it known, and steps back to the first.
-const cursors = new Map<number, number>();
-
 const list = useTemplateRef<{ focusSearch: () => void }>("list");
 const composer = useTemplateRef<{ start: (draft: import("#shared/mail").Draft) => Promise<void> }>("composer");
 const sides = useTemplateRef<{ panelsRef: Array<{ collapse: () => void; expand: () => void }> }>("sides");
 
-const segments = computed(() => {
-  const path = route.params.path;
-
-  return Array.isArray(path) ? path : typeof path === "string" && path !== "" ? [path] : [];
-});
-const place = computed(() => parseMailPath(segments.value, accounts.value?.[0]?.name ?? null));
-const query = computed(() => (typeof route.query.q === "string" ? route.query.q : ""));
-// The page of the view the address names, from 1, and the message time it is read from.
-const pageNumber = computed(() => {
-  const value = Number(route.query.page ?? 1);
-
-  return Number.isSafeInteger(value) && value > 1 ? value : 1;
-});
-const before = computed(() => {
-  const value = Number(route.query.before);
-
-  return pageNumber.value > 1 && Number.isSafeInteger(value) ? value : null;
-});
-// Whether the list holds back what has been read: in the address, so a link opens the list as it was read.
-const unreadOnly = computed(() => route.query.unread === "1");
+const { segments, place, query, pageNumber, before, unreadOnly, keepCursor, forgetCursors, go, backToList, goToPage, search, onlyUnread } = useMailPlace(accounts, nextBefore);
 const address = computed(() => accounts.value?.find((one) => one.name === place.value?.account)?.address ?? "");
 const api = computed(() => mailApi(place.value?.account ?? ""));
 // Whether the open account's mailbox moves mail between folders: where it does not, nothing that moves
@@ -313,14 +283,45 @@ const title = computed(() => (place.value === null ? "" : viewTitle(t, place.val
 // The one folder the view reads, which mark-all-read marks and whose count the range stands against.
 const openFolder = computed(() => (place.value === null ? null : viewFolder(place.value.view, folders.value)));
 
-const moveTargets = computed<MoveTarget[]>(() => [
-  ...(["inbox", "trash"] as const).flatMap((one) => {
-    const folderName = roleFolder(folders.value, one);
-
-    return folderName === null ? [] : [{ key: one, label: t(ROLE_LABELS[one]), icon: ROLE_ICONS[one], folderName }];
-  }),
-  ...folders.value.filter((one) => one.role === null).map((one) => ({ key: `folder:${one.name}`, label: one.shortName, icon: "i-material-symbols-folder-outline", folderName: one.name })),
-]);
+const {
+  selected,
+  focused,
+  choosing,
+  spamAsk,
+  spamSenders,
+  spamAddresses,
+  acting,
+  markingRead,
+  moveTargets,
+  dropViews,
+  resetSelection,
+  keepListed,
+  toggle,
+  hold,
+  stopChoosing,
+  selectKind,
+  act,
+  confirmSpam,
+  moveTo,
+  droppedOn,
+  labelSelected,
+  starOne,
+  readAll,
+  answerReceipt,
+} = useMailActions({
+  api,
+  conversations,
+  folders,
+  labels,
+  openFolder,
+  movesMail,
+  address,
+  thread: computed(() => place.value?.thread ?? null),
+  narrow,
+  closeThread: () => go({ thread: null }),
+  refreshAll,
+  reloadThread: loadThread,
+});
 
 const listProps = computed(() => ({
   conversations: conversations.value,
@@ -428,11 +429,8 @@ async function loadList(): Promise<void> {
     nextBefore.value = page.items.length === 0 ? null : page.items[page.items.length - 1]!.at;
     listFailure.value = "";
 
-    if (before.value !== null) cursors.set(pageNumber.value, before.value);
-
-    const keys = new Set(conversations.value.map((one) => one.key));
-
-    selected.value = new Set([...selected.value].filter((key) => keys.has(key)));
+    keepCursor();
+    keepListed(conversations.value);
   } catch (error) {
     if (asked === listAsked) listFailure.value = mailFailure(t, error, t("mail.error.list_failed"));
   } finally {
@@ -489,28 +487,6 @@ async function loadThread(): Promise<void> {
     }
   } catch (error) {
     threadFailure.value = mailFailure(t, error, t("mail.error.message_failed"));
-  }
-}
-
-// Mark-all-read over the whole folder standing open, whatever page of it the list has read. What is chosen
-// is read by the toolbar's own mark-read.
-async function readAll(): Promise<void> {
-  const folder = openFolder.value;
-
-  if (folder === null || markingRead.value) return;
-
-  markingRead.value = true;
-
-  try {
-    const unread = folder.unreadCount;
-
-    await api.value.readFolder(folder.name);
-    island.say({ title: unread === 0 ? t("mail.status.no_unread") : t("mail.message.marked_read", { n: countText(unread) }), tone: unread === 0 ? "info" : "success" });
-    await refreshAll();
-  } catch (error) {
-    island.fail(error, t("mail.error.mark_read_failed"));
-  } finally {
-    markingRead.value = false;
   }
 }
 
@@ -619,7 +595,7 @@ watch(folderPlace, () => {
   folders.value = [];
   labels.value = [];
   settings.value = null;
-  cursors.clear();
+  forgetCursors();
   void loadFolders();
   void loadSettings();
 });
@@ -628,41 +604,13 @@ watch(
   listPlace,
   () => {
     conversations.value = null;
-    selected.value = new Set();
-    focused.value = -1;
-    choosing.value = false;
+    resetSelection();
     void loadList();
   },
   { immediate: true },
 );
 
 watch(threadPlace, () => void loadThread(), { immediate: true });
-
-function go(change: Partial<{ view: string; thread: string | null }>, extra: Record<string, string> = {}): void {
-  if (place.value === null) return;
-
-  const next = { ...place.value, ...change };
-  const target = mailPath(next);
-  // An empty value in `extra` says to drop that word rather than to write it empty, which is how a
-  // list is put back to its first page or to holding what was read.
-  const params = new URLSearchParams(Object.entries(extra).filter(([, value]) => value !== ""));
-
-  if (next.view === "search" && query.value !== "" && extra.q === undefined) params.set("q", query.value);
-
-  if (pageNumber.value > 1 && change.view === undefined && extra.page === undefined) {
-    params.set("page", String(pageNumber.value));
-
-    if (before.value !== null) params.set("before", String(before.value));
-  }
-
-  // The unread filter goes wherever the screen goes, folder and thread alike: it is a way of reading
-  // rather than a place, and one chosen in the inbox holds in the next folder opened.
-  if (unreadOnly.value && extra.unread === undefined) params.set("unread", "1");
-
-  const search = params.toString();
-
-  void router.push(search === "" ? target : `${target}?${search}`);
-}
 
 async function openConversation(conversation: MailConversation): Promise<void> {
   // A draft opens in the composer, where it is written on; everything else opens as a thread.
@@ -682,223 +630,6 @@ async function openConversation(conversation: MailConversation): Promise<void> {
   go({ thread: conversation.key });
 }
 
-function backToList(): void {
-  if (window.history.state?.back !== undefined && window.history.state.back !== null) {
-    router.back();
-  } else {
-    go({ thread: null });
-  }
-}
-
-// A page forward is asked from the last message's time; a page back from the cursor that page was read
-// from this visit, else from the first page.
-function goToPage(step: 1 | -1): void {
-  const target = pageNumber.value + step;
-  const words: Record<string, string> = query.value !== "" ? { q: query.value } : {};
-
-  if (target <= 1) {
-    go({ thread: null }, { ...words, page: "", before: "" });
-
-    return;
-  }
-
-  const cursor = step === 1 ? nextBefore.value : (cursors.get(target) ?? null);
-
-  if (cursor === null) {
-    go({ thread: null }, { ...words, page: "", before: "" });
-
-    return;
-  }
-
-  go({ thread: null }, { ...words, page: String(target), before: String(cursor) });
-}
-
-function search(text: string): void {
-  if (text === "") {
-    go({ view: "inbox", thread: null });
-  } else {
-    go({ view: "search", thread: null }, { q: text });
-  }
-}
-
-function onlyUnread(on: boolean): void {
-  go({}, { unread: on ? "1" : "", page: "", before: "" });
-}
-
-function toggle(key: string): void {
-  const next = new Set(selected.value);
-
-  if (next.has(key)) next.delete(key);
-  else next.add(key);
-
-  selected.value = next;
-
-  if (narrow.value && next.size === 0) choosing.value = false;
-}
-
-// A finger held on a row starts choosing, with that row chosen; one held while the list is already
-// choosing adds it to what is chosen, which is where a drag from it carries on.
-function hold(key: string): void {
-  selected.value = choosing.value ? new Set([...selected.value, key]) : new Set([key]);
-  choosing.value = true;
-}
-
-function stopChoosing(): void {
-  choosing.value = false;
-  selected.value = new Set();
-}
-
-// Choosing is a state the screen enters, so Back leaves it.
-useBackClose(choosing, stopChoosing);
-
-function selectKind(kind: SelectKind): void {
-  selected.value = selectBy(kind, conversations.value ?? []);
-}
-
-function chosenMessages(): MailMessage[] {
-  return messagesOf(selected.value, conversations.value ?? []);
-}
-
-// A change of place empties the selection, since what was chosen has left the list; a change of
-// state or of labels keeps it, so the next action can go to the same messages.
-async function perform(work: () => Promise<unknown>, fallback: string, done?: string, keep = false): Promise<void> {
-  acting.value = true;
-
-  try {
-    await work();
-
-    if (done !== undefined) island.say({ title: done, tone: "success" });
-
-    if (!keep) {
-      selected.value = new Set();
-      choosing.value = false;
-    }
-
-    await refreshAll();
-  } catch (error) {
-    island.fail(error, fallback);
-  } finally {
-    acting.value = false;
-  }
-}
-
-// Whether the conversation open beside the list is among what an action moves away.
-function leavesOpenThread(): boolean {
-  return place.value?.thread !== null && place.value?.thread !== undefined && selected.value.has(place.value.thread);
-}
-
-// The folder of a role, or a refusal said where the mailbox has none.
-function folderOf(one: "inbox" | "junk" | "trash"): string {
-  const name = roleFolder(folders.value, one);
-
-  if (name === null) throw new Error(t("mail.error.no_role_folder"));
-
-  return name;
-}
-
-function act(action: MailListAction): void {
-  const messages = chosenMessages();
-
-  if (messages.length === 0) return;
-
-  const leaving = leavesOpenThread();
-  const after = () => {
-    if (leaving) go({ thread: null });
-  };
-
-  switch (action) {
-    case "read":
-      void perform(() => api.value.markRead(messages, true), t("mail.error.mark_read_failed"), undefined, true);
-      break;
-    case "unread":
-      void perform(() => api.value.markRead(messages, false), t("mail.error.mark_unread_failed"), undefined, true);
-      break;
-    case "star":
-      void perform(() => api.value.star(messages, true), t("mail.error.star_failed"), undefined, true);
-      break;
-    case "unstar":
-      void perform(() => api.value.star(messages, false), t("mail.error.unstar_failed"), undefined, true);
-      break;
-    case "trash":
-      void perform(() => api.value.changeAll(messages, { folderName: folderOf("trash") }), t("mail.error.trash_failed"), t("mail.message.trashed")).then(after);
-      break;
-    case "delete":
-      void perform(() => api.value.deleteForever(messages), t("mail.error.delete_failed"), t("mail.message.deleted")).then(after);
-      break;
-    case "spam":
-      spamSenders.value = false;
-      spamAsk.value = true;
-      break;
-    case "not-spam":
-      void perform(() => api.value.reportNotSpam(messages, folderOf("inbox")), t("mail.error.not_spam_failed"), t("mail.message.not_spam")).then(after);
-      break;
-  }
-}
-
-// The senders of the chosen conversations, the account itself never among them.
-const spamAddresses = computed(() => {
-  const chosen = (conversations.value ?? []).filter((one) => selected.value.has(one.key));
-
-  return [...new Set(chosen.flatMap((one) => one.from.map((person) => person.address)))].filter((one) => one !== address.value);
-});
-
-async function confirmSpam(): Promise<void> {
-  const messages = chosenMessages();
-  const senders = spamSenders.value ? spamAddresses.value : [];
-  const leaving = leavesOpenThread();
-
-  await perform(
-    async () => {
-      await api.value.reportSpam(messages, folderOf("junk"));
-
-      if (senders.length > 0) await api.value.addSpamSenders(senders);
-
-      // Closed before the selection empties, so the dialog never reads a count of none on its way out.
-      spamAsk.value = false;
-    },
-    t("mail.error.spam_failed"),
-    t("mail.message.reported_spam"),
-  );
-
-  if (leaving) go({ thread: null });
-}
-
-function moveTo(target: MoveTarget): void {
-  const messages = chosenMessages();
-  const leaving = leavesOpenThread();
-
-  void perform(() => api.value.changeAll(messages, { folderName: target.folderName }), t("mail.error.move_failed"), t("mail.message.moved_to", { name: target.label })).then(() => {
-    if (leaving) go({ thread: null });
-  });
-}
-
-// The nav's views chosen mail may be dropped on from a wide list: the places it can move to, where the
-// open account moves mail, and the labels.
-const dropViews = computed(() => [...(movesMail.value ? moveTargets.value.map((one) => one.key) : []), ...labels.value.map((one) => `label:${one.id}`)]);
-
-// Chosen mail dropped on a nav row: moved to that folder, or given that label.
-function droppedOn(view: string): void {
-  if (view.startsWith("label:")) {
-    labelSelected(view.slice("label:".length), true);
-
-    return;
-  }
-
-  const target = moveTargets.value.find((one) => one.key === view);
-
-  if (target !== undefined) moveTo(target);
-}
-
-function labelSelected(id: string, on: boolean): void {
-  const messages = chosenMessages();
-
-  void perform(() => api.value.changeAll(messages, on ? { addLabels: [id] } : { removeLabels: [id] }), t("mail.error.label_failed"), undefined, true);
-}
-
-function starOne(conversation: MailConversation): void {
-  void perform(() => api.value.star(conversation.messages, !conversation.flagged), t("mail.error.star_change_failed"), undefined, true);
-}
-
 async function compose(): Promise<void> {
   try {
     await composer.value?.start(await api.value.startDraft("new"));
@@ -915,74 +646,12 @@ async function write(kind: "reply" | "reply-all" | "forward", message: MailMessa
   }
 }
 
-// A read receipt sent, or declined by marking the message answered without sending one.
-async function answerReceipt(message: MailMessage, send: boolean, done: () => void): Promise<void> {
-  try {
-    if (send) {
-      await api.value.sendReceipt(message);
-      island.say({ title: t("mail.message.receipt_sent"), tone: "success" });
-    } else {
-      await api.value.change(message, { add: ["$MDNSent"] });
-    }
-
-    await loadThread();
-  } catch (error) {
-    island.fail(error, t("mail.error.receipt_failed"));
-  } finally {
-    done();
-  }
-}
-
-// The undo-send button stands for as long as the send waits; taking it back reopens the draft.
-function onSent(account: string, send: MailSend): void {
-  const sender = mailApi(account);
-  const waiting = Math.max(0, send.sendAt - Date.now());
-  let cancelled = false;
-
-  island.say({
-    title: t("mail.status.sending"),
-    duration: waiting,
-    actions: [
-      {
-        label: t("mail.action.cancel_send"),
-        press: async () => {
-          cancelled = true;
-
-          try {
-            await sender.cancelSend(send.id);
-            await composer.value?.start(await sender.openDraft(send.draftId));
-          } catch (error) {
-            if ((error as { data?: { code?: unknown } } | null)?.data?.code === "conflict") {
-              island.say({ title: t("mail.status.already_sent") });
-
-              return;
-            }
-
-            island.fail(error, t("mail.error.cancel_send_failed"));
-          }
-        }
-      }
-    ]
-  });
-
-  setTimeout(async () => {
-    if (cancelled) return;
-
-    try {
-      const now = await sender.sendState(send.id);
-
-      if (now.state === "failed") {
-        island.say({ title: t("mail.error.send_failed"), description: t("mail.message.kept_in_drafts", { reason: now.failure ?? "" }), tone: "error" });
-      } else if (now.state === "sent") {
-        island.say({ title: t("mail.message.sent"), tone: "success" });
-      }
-    } catch {
-      // The send's state could not be read; the Sent and Drafts folders say where the message is.
-    }
-
+const { onSent } = useMailSending(
+  (draft) => composer.value?.start(draft),
+  (account) => {
     if (account === place.value?.account) void refreshAll();
-  }, waiting + 2_000);
-}
+  },
+);
 
 function onDraftSaved(account: string): void {
   if (account === place.value?.account && place.value.view === "drafts") void loadList();
