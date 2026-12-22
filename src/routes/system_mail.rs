@@ -11,8 +11,9 @@ use mail_builder::MessageBuilder;
 use mail_builder::headers::address::Address;
 
 use crate::adapters::servers::MailAccount;
+use crate::fault::MailFault;
 use crate::http::{Answer, Call, Guard, Operation, Refused, Route, UPSTREAM_FAILED, answer, schema};
-use crate::routes::requests::{Asked, MailFault, address_shaped, one_line};
+use crate::routes::requests::{address_shaped, one_line};
 use crate::routes::servers::platform_outgoing;
 use crate::servers::PLATFORM;
 use crate::wire::{NewSystemMail, OutgoingServers, Protocol, ServerAuth, SystemMailSent};
@@ -80,8 +81,8 @@ fn secret_file(folder: &Path, address: &str) -> Option<PathBuf> {
 
 /// A secret's login and password, read from the file its address stands for: each line's key before its first
 /// `=` and its value exactly as written after it. The secret store's own line syntax, read here.
-fn secret_login(folder: Option<&Path>, address: &str, from: &str) -> Result<MailAccount, Asked> {
-  let unknown = || Asked::rule("unknown-secret", format!("no secret named {address} holds a password"));
+fn secret_login(folder: Option<&Path>, address: &str, from: &str) -> Result<MailAccount, Refused> {
+  let unknown = || Refused::rule("unknown-secret", format!("no secret named {address} holds a password"));
   let file = folder.and_then(|folder| secret_file(folder, address)).ok_or_else(unknown)?;
   let text = std::fs::read_to_string(file).map_err(|_| unknown())?;
   let value = |key: &str| {
@@ -147,7 +148,7 @@ impl Route for CreateSystemMail {
       .await?
       .filter(|server| server.holder == PLATFORM && server.protocol() == Protocol::Smtp)
       .ok_or_else(|| {
-        MailFault::from(Asked::rule(
+        MailFault::from(Refused::rule(
           "unknown-server",
           "the server is none of the platform's outgoing servers",
         ))
@@ -163,7 +164,7 @@ impl Route for CreateSystemMail {
       },
       None => {
         return Err(
-          MailFault::from(Asked::rule(
+          MailFault::from(Refused::rule(
             "unknown-secret",
             "the server signs in and the send names no secret",
           ))

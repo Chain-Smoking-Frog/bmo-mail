@@ -5,7 +5,7 @@ use axum::response::Response;
 
 use crate::http::{Answer, Call, Guard, Operation, Refused, Route, answer, inline, nothing, schema};
 use crate::labels::{create_label, forget_label, list_labels, update_label};
-use crate::routes::requests::{Asked, colour_of, with_account};
+use crate::routes::requests::{colour_of, with_account};
 use crate::wire::{Label, LabelPatch, ListQuery, NewLabel, Page};
 
 const ACCOUNT: (&str, &str) = ("accountName", "The account's name, unique among its owner's accounts.");
@@ -141,7 +141,7 @@ impl Route for DeleteLabel {
       let pool = mail.standing.store.pool();
 
       if !list_labels(pool, &mail.key()).await?.iter().any(|label| label.id == id) {
-        return Err(Asked::not_found("no label of the account has that id").into());
+        return Err(Refused::not_found("no label of the account has that id").into());
       }
 
       mail.mailbox.drop_label(&id).await?;

@@ -3,8 +3,8 @@
 
 use sqlx::SqlitePool;
 
+use crate::fault::MailFault;
 use crate::mail::MailAddress;
-use crate::routes::requests::MailFault;
 use crate::wire::Address;
 
 /// Records each address as used now under the account's key: its name kept where one is given, its use

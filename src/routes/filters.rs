@@ -7,7 +7,7 @@ use axum::response::Response;
 use crate::account_settings::{MOST_UNDO_SEND_MS, read_settings, write_settings};
 use crate::http::{Answer, Call, Guard, Operation, Refused, Route, answer, inline, nothing, schema};
 use crate::members::{rule, settings};
-use crate::routes::requests::{Asked, with_account};
+use crate::routes::requests::with_account;
 use crate::rules::{
   add_spam_sender, checked_rule, create_rule, delete_rule, list_rules, list_spam_senders,
   remove_spam_sender, update_rule,
@@ -24,8 +24,10 @@ const ADDRESS: (&str, &str) = ("address", "The sender's address.");
 const SIGNATURE_LIMIT: usize = 200_000;
 
 /// A rule's id from the path; one that is no number names no rule.
-fn rule_id(text: &str) -> Result<i64, Asked> {
-  text.parse::<i64>().map_err(|_| Asked::not_found("no rule of the account has that id"))
+fn rule_id(text: &str) -> Result<i64, Refused> {
+  text
+    .parse::<i64>()
+    .map_err(|_| Refused::not_found("no rule of the account has that id"))
 }
 
 /// `GET /accounts/{accountName}/rules`.
@@ -190,7 +192,7 @@ impl Route for CreateRuleRun {
 
     with_account(&mut call, |mail| async move {
       if !mail.mailbox.folders().await?.iter().any(|folder| folder.path == new.folder_name) {
-        return Err(Asked::rule("unknown-folder", "the mailbox holds no folder of that name").into());
+        return Err(Refused::rule("unknown-folder", "the mailbox holds no folder of that name").into());
       }
 
       let run = mail.mailbox.run_rules(&new.folder_name).await?;
@@ -337,7 +339,7 @@ impl Route for ChangeSettings {
 
       if let Some(signature) = patch.signature {
         if signature.chars().count() > SIGNATURE_LIMIT {
-          return Err(Asked::bad_request("the signature is past 200,000 characters").into());
+          return Err(Refused::bad_request("the signature is past 200,000 characters").into());
         }
 
         kept.signature = signature;
@@ -345,7 +347,7 @@ impl Route for ChangeSettings {
 
       if let Some(span) = patch.undo_send_ms {
         if !(0..=MOST_UNDO_SEND_MS).contains(&span) {
-          return Err(Asked::bad_request("the undo span is not 0 to 30,000 milliseconds").into());
+          return Err(Refused::bad_request("the undo span is not 0 to 30,000 milliseconds").into());
         }
 
         kept.undo_send_ms = span;

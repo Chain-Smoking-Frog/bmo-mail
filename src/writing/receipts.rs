@@ -7,10 +7,11 @@ use mail_builder::headers::content_type::ContentType;
 use mail_builder::mime::{BodyPart, MimePart};
 
 use crate::adapters::servers::MailEndpoint;
+use crate::fault::MailFault;
+use crate::http::Refused;
 use crate::imap::messages::{change_flags, read_message};
 use crate::imap::session::MailSession;
 use crate::mail::{MailMessage, MailRef};
-use crate::routes::requests::{Asked, MailFault};
 use crate::wording::{Wording, fill};
 use crate::writing::compose::new_message_id;
 use crate::writing::submission::submit;
@@ -31,7 +32,7 @@ pub fn build_receipt(
   date: i64,
 ) -> Result<Vec<u8>, MailFault> {
   let Some(receipt_to) = &original.receipt_to else {
-    return Err(Asked::rule("no-receipt-asked", "the message asks for no read receipt").into());
+    return Err(Refused::rule("no-receipt-asked", "the message asks for no read receipt").into());
   };
   let subject = &original.listed.subject;
   let human = format!("{}\r\n", fill(&wording.receipt.body, &[("account", account), ("subject", subject)]));
@@ -74,10 +75,10 @@ pub async fn send_receipt(
   at: &MailRef,
 ) -> Result<(), MailFault> {
   let Some(message) = read_message(session, at).await? else {
-    return Err(Asked::not_found("no message has that id").into());
+    return Err(Refused::not_found("no message has that id").into());
   };
   let Some(to) = message.receipt_to.clone() else {
-    return Err(Asked::rule("no-receipt-asked", "the message asks for no read receipt").into());
+    return Err(Refused::rule("no-receipt-asked", "the message asks for no read receipt").into());
   };
   let account = &session.account.address;
   let raw = build_receipt(&message, account, wording, chrono::Utc::now().timestamp())?;

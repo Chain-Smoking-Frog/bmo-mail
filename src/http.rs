@@ -229,6 +229,11 @@ impl Refused {
     self
   }
 
+  /// A request a rule of the service refuses: 422 under the rule's own code.
+  pub fn rule(code: &'static str, error: impl Into<String>) -> Self {
+    Self::new(StatusCode::UNPROCESSABLE_ENTITY, code, error)
+  }
+
   /// A body or a query not of the route's shape.
   pub fn bad_request(error: impl Into<String>) -> Self {
     Self::new(StatusCode::BAD_REQUEST, BAD_REQUEST, error)
@@ -242,6 +247,21 @@ impl Refused {
   /// Nothing at the key the path names.
   pub fn not_found(error: impl Into<String>) -> Self {
     Self::new(StatusCode::NOT_FOUND, NOT_FOUND, error)
+  }
+
+  /// The member's state does not allow the change, or the key is taken.
+  pub fn conflict(error: impl Into<String>) -> Self {
+    Self::new(StatusCode::CONFLICT, CONFLICT, error)
+  }
+
+  /// The service cannot do this yet: it has no key file to seal secrets with.
+  pub fn not_ready(error: impl Into<String>) -> Self {
+    Self::new(StatusCode::SERVICE_UNAVAILABLE, NOT_READY, error)
+  }
+
+  /// A file or a message past the size the server takes.
+  pub fn too_large(error: impl Into<String>) -> Self {
+    Self::new(StatusCode::PAYLOAD_TOO_LARGE, TOO_LARGE, error)
   }
 
   /// What a route answers for a failure it did not expect: 500, with the failure's own words.

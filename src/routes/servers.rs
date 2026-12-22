@@ -7,11 +7,11 @@ use axum::http::{Method, StatusCode};
 use axum::response::Response;
 
 use crate::adapters::servers::MailAccount;
+use crate::fault::MailFault;
 use crate::http::{
   Answer, Call, Guard, Operation, Refused, Route, Standing, answer, inline, nothing, schema,
 };
 use crate::relations::{Hold, server_object};
-use crate::routes::requests::{Asked, MailFault};
 use crate::servers::organisation::Offering;
 use crate::servers::{
   MailServer, ServerDraft, ServerFields, account_count, chain_link, change, ids_held, keep, link_writers,
@@ -105,7 +105,8 @@ async fn reached(
 
 /// A server the owner reaches, or a refusal as one they do not, for an account to stand on.
 pub async fn reached_server(standing: &Standing, owner: &str, id: i64) -> Result<MailServer, MailFault> {
-  let unknown = || MailFault::from(Asked::rule("unknown-server", "the owner reaches no server of that id"));
+  let unknown =
+    || MailFault::from(Refused::rule("unknown-server", "the owner reaches no server of that id"));
   let server = standing.servers.get(id).await?.ok_or_else(unknown)?;
 
   if server.owner().is_some() {
@@ -134,7 +135,7 @@ async fn standing_to(
 
   match standing.organisation.writable(&server.holder, owner).await {
     Ok(writable) => Ok(Some(writable)),
-    Err(MailFault::Asked(asked)) if asked.status == StatusCode::FORBIDDEN => {
+    Err(MailFault::Refused(asked)) if asked.status == StatusCode::FORBIDDEN => {
       let (servers, _) = offered(standing, owner).await?;
 
       Ok(servers.iter().any(|one| one.id == server.id).then_some(false))

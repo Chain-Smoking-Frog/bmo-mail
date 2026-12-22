@@ -4,10 +4,10 @@
 use std::path::Path;
 
 use bmo_mail::adapters::Pending;
+use bmo_mail::fault::MailFault;
 use bmo_mail::mail::{
   Draft, DraftKind, MailAddress, MailListMessage, MailMessage, MailRef, MailSettings, OpenedPart,
 };
-use bmo_mail::routes::requests::MailFault;
 use bmo_mail::writing::compose::{Purpose, build_message, new_draft};
 use bmo_mail::writing::drafts::{PartSource, draft_of, member};
 use bmo_mail::writing::submission::outgoing;
@@ -44,7 +44,7 @@ fn unsigned() -> Draft {
 
 fn refusal(fault: MailFault) -> (String, String) {
   match fault {
-    MailFault::Asked(asked) => (asked.code.into_owned(), asked.error),
+    MailFault::Refused(asked) => (asked.code.into_owned(), asked.error),
     MailFault::Server(why) => panic!("a server fault, not a refusal: {why}"),
   }
 }

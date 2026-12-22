@@ -14,13 +14,12 @@ use crate::accounts::authorizations::{AUTHORIZATION_SPAN, Authorizations, Waitin
 use crate::accounts::{Account, Keeping, account_name};
 use crate::adapters::{adapters, by_password, checked_fields, declared};
 use crate::announcements::{ACCOUNT_CHANGED, ACCOUNT_CREATED, ACCOUNT_DELETED};
+use crate::fault::MailFault;
 use crate::http::{
   Answer, Call, Guard, Operation, Refused, Route, Standing, answer, inline, nothing, schema,
 };
 use crate::relations::account_object;
-use crate::routes::requests::{
-  Asked, MailFault, address_shaped, owned_account, reached_account, reached_accounts,
-};
+use crate::routes::requests::{address_shaped, owned_account, reached_account, reached_accounts};
 use crate::routes::servers::reached_server;
 use crate::servers::MailServer;
 use crate::wire::{
@@ -76,13 +75,13 @@ async fn related(standing: &Standing, owner: &str, added: &Account) -> Result<()
 }
 
 /// An address as an account keeps it, or a refusal where it is not one.
-fn address_of(address: &str) -> Result<String, Asked> {
+fn address_of(address: &str) -> Result<String, Refused> {
   let address = address.trim().to_lowercase();
 
   if address_shaped(&address) {
     Ok(address)
   } else {
-    Err(Asked::bad_request("the address is not an address"))
+    Err(Refused::bad_request("the address is not an address"))
   }
 }
 
@@ -97,14 +96,14 @@ async fn chosen_servers(
 ) -> Result<(Option<MailServer>, Option<MailServer>), MailFault> {
   let Some(protocols) = kind.servers else {
     if incoming.is_some() || outgoing.is_some() {
-      return Err(Asked::bad_request("the kind names no servers").into());
+      return Err(Refused::bad_request("the kind names no servers").into());
     }
 
     return Ok((None, None));
   };
   let (Some(incoming), Some(outgoing)) = (incoming, outgoing) else {
     return Err(
-      Asked::bad_request("the kind is reached through an incoming and an outgoing server").into(),
+      Refused::bad_request("the kind is reached through an incoming and an outgoing server").into(),
     );
   };
   let incoming = reached_server(standing, owner, incoming).await?;
@@ -112,7 +111,7 @@ async fn chosen_servers(
 
   if incoming.protocol() != protocols.incoming || outgoing.protocol() != protocols.outgoing {
     return Err(
-      Asked::rule("server-mismatch", "a server is not of the protocol the account's kind reaches").into(),
+      Refused::rule("server-mismatch", "a server is not of the protocol the account's kind reaches").into(),
     );
   }
 
@@ -133,13 +132,13 @@ async fn changed_server(
     return Ok(current.clone());
   };
   let Some(protocol) = protocol else {
-    return Err(Asked::bad_request("the kind names no servers").into());
+    return Err(Refused::bad_request("the kind names no servers").into());
   };
   let server = reached_server(standing, owner, wanted).await?;
 
   if server.protocol() != protocol {
     return Err(
-      Asked::rule("server-mismatch", "a server is not of the protocol the account's kind reaches").into(),
+      Refused::rule("server-mismatch", "a server is not of the protocol the account's kind reaches").into(),
     );
   }
 
@@ -244,7 +243,9 @@ impl Route for CreateAccount {
 
       let keeping = if by_password(&kind) {
         if new.authorization.is_some() {
-          return Err(Asked::bad_request("a kind that signs in by password takes no authorization").into());
+          return Err(
+            Refused::bad_request("a kind that signs in by password takes no authorization").into(),
+          );
         }
 
         let address = address_of(new.address.as_deref().unwrap_or_default())?;
@@ -256,7 +257,7 @@ impl Route for CreateAccount {
         let name = account_name(&new.name)?;
 
         if standing.accounts.taken(&owner, &name, None).await? {
-          return Err(Asked::conflict("the owner holds an account of that name").into());
+          return Err(Refused::conflict("the owner holds an account of that name").into());
         }
 
         let (incoming, outgoing) =
@@ -288,7 +289,7 @@ impl Route for CreateAccount {
       } else {
         let Some(given) = &new.authorization else {
           return Err(
-            Asked::bad_request("a kind that signs in by authorization needs its authorization").into(),
+            Refused::bad_request("a kind that signs in by authorization needs its authorization").into(),
           );
         };
 
@@ -298,11 +299,11 @@ impl Route for CreateAccount {
           || new.incoming_server.is_some()
           || new.outgoing_server.is_some()
         {
-          return Err(Asked::bad_request("a kind that signs in by authorization takes no fields").into());
+          return Err(Refused::bad_request("a kind that signs in by authorization takes no fields").into());
         }
 
         let unknown =
-          || Asked::rule("unknown-authorization", "no authorization of the owner runs under that id");
+          || Refused::rule("unknown-authorization", "no authorization of the owner runs under that id");
         let waiting = standing.authorizations.take(&owner, &kind.name, &given.id).ok_or_else(unknown)?;
         let signed = adapter.finish(&waiting.kept, &given.answer).await?;
         let address = address_of(&signed.address)?;
@@ -407,7 +408,7 @@ impl Route for ChangeAccount {
       }
 
       if standing.accounts.taken(&account.owner, &changed.name, Some(account.id)).await? {
-        return Err(Asked::conflict("the owner holds an account of that name").into());
+        return Err(Refused::conflict("the owner holds an account of that name").into());
       }
 
       if patch.address.is_some()
@@ -418,7 +419,7 @@ impl Route for ChangeAccount {
       {
         if !by_password(&kind) {
           return Err(
-            Asked::bad_request(
+            Refused::bad_request(
               "an account that signs in by authorization changes its name and place alone",
             )
             .into(),
@@ -543,7 +544,9 @@ impl Route for CreateAuthorization {
     let adapter = declared(&new.kind).map_err(MailFault::from)?;
     let id = Authorizations::new_id();
     let Some(begun) = adapter.begin(&id, new.return_to.trim()) else {
-      return Err(MailFault::from(Asked::rule("no-authorization", "the kind signs in by password")).into());
+      return Err(
+        MailFault::from(Refused::rule("no-authorization", "the kind signs in by password")).into(),
+      );
     };
     let begun = begun?;
     let expires_at = chrono::Utc::now().timestamp_millis() + AUTHORIZATION_SPAN.as_millis() as i64;

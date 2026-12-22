@@ -8,7 +8,8 @@ pub mod probe;
 use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::adapters::servers::MailEndpoint;
-use crate::routes::requests::{Asked, MailFault};
+use crate::fault::MailFault;
+use crate::http::Refused;
 use crate::wire::{Direction, Protocol, Security, ServerAuth};
 
 /// The longest a server's name may be.
@@ -152,29 +153,29 @@ pub struct ServerFields {
 impl ServerDraft {
   /// The settings of a server of `protocol`, each one checked and the ones left out given their defaults, or why
   /// they are not a server's.
-  pub fn checked(protocol: Protocol, fields: ServerFields) -> Result<Self, Asked> {
+  pub fn checked(protocol: Protocol, fields: ServerFields) -> Result<Self, Refused> {
     let host = fields.host.as_deref().map(str::trim).unwrap_or_default().to_lowercase();
 
     if host.is_empty() || host.chars().any(|c| c.is_whitespace() || c == '/' || c.is_control()) {
-      return Err(Asked::bad_request("a server's host is a host name or an address"));
+      return Err(Refused::bad_request("a server's host is a host name or an address"));
     }
 
     let security = fields.security.unwrap_or_else(|| protocol.usual_security());
 
     if protocol == Protocol::Pop3 && security == Security::Starttls {
-      return Err(Asked::bad_request("a POP3 server is reached over TLS or plain, never with STARTTLS"));
+      return Err(Refused::bad_request("a POP3 server is reached over TLS or plain, never with STARTTLS"));
     }
 
     let port = fields.port.unwrap_or_else(|| protocol.usual_port(security));
 
     if port == 0 {
-      return Err(Asked::bad_request("a server's port is 1 to 65535"));
+      return Err(Refused::bad_request("a server's port is 1 to 65535"));
     }
 
     let auth = fields.auth.unwrap_or(ServerAuth::Password);
 
     if auth == ServerAuth::None && protocol.direction() == Direction::Incoming {
-      return Err(Asked::bad_request("an incoming server is signed in to with the account's password"));
+      return Err(Refused::bad_request("an incoming server is signed in to with the account's password"));
     }
 
     let name = fields
@@ -186,7 +187,7 @@ impl ServerDraft {
       .to_owned();
 
     if name.chars().count() > NAME_LONGEST || name.chars().any(char::is_control) {
-      return Err(Asked::bad_request("a server's name is 1 to 80 characters on one line"));
+      return Err(Refused::bad_request("a server's name is 1 to 80 characters on one line"));
     }
 
     let tls_name = fields

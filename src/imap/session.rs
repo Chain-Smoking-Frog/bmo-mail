@@ -13,8 +13,8 @@ use async_imap::{Client, Session};
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
 use crate::adapters::servers::{MailAccount, MailEndpoint, MailStream, tls};
+use crate::fault::MailFault;
 use crate::imap::wire_name;
-use crate::routes::requests::MailFault;
 use crate::wire::Security;
 
 /// An IMAP session, logged in.

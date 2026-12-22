@@ -13,6 +13,7 @@ pub mod clients;
 pub mod console;
 pub mod declared;
 pub mod events;
+pub mod fault;
 pub mod health;
 pub mod http;
 pub mod imap;

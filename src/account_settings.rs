@@ -4,8 +4,8 @@
 
 use sqlx::SqlitePool;
 
+use crate::fault::MailFault;
 use crate::mail::MailSettings;
-use crate::routes::requests::MailFault;
 
 /// How long a send waits where the account never said.
 pub const UNDO_SEND_MS: i64 = 10_000;

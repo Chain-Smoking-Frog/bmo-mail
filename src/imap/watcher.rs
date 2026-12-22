@@ -13,13 +13,13 @@ use crate::accounts::Account;
 use crate::adapters::Mailbox;
 use crate::adapters::servers::{MailAccount, MailEndpoint};
 use crate::announcements::{MESSAGE_CREATED, folder_now, message_now};
+use crate::fault::MailFault;
 use crate::http::Standing;
 use crate::imap::messages::heads;
 use crate::imap::moved_in::{moved_in, moves_settled};
 use crate::imap::session::{Connection, Woke, open};
 use crate::imap::{uid_fetch, uid_search};
 use crate::mail::MailRef;
-use crate::routes::requests::MailFault;
 use crate::rules::{apply_plan, message_facts, plan_rules, rule_context};
 use crate::watcher::marks::{MailMark, owe, owed, read_mark, settled, write_mark};
 use crate::writing::addresses::record_addresses;
@@ -172,7 +172,7 @@ impl Watcher {
   /// Handles new mail, saying so in the log where it fails; the watcher goes on either way.
   async fn handle(&self, connection: &mut Connection) -> Result<(), MailFault> {
     match self.handle_new(connection).await {
-      Err(MailFault::Asked(asked)) => {
+      Err(MailFault::Refused(asked)) => {
         self.log(&format!("handling new mail failed ({})", asked.error));
         Ok(())
       }
@@ -230,7 +230,7 @@ impl Watcher {
         dropped = self.watch_once(&mut failures) => {
           let why = match dropped {
             Err(MailFault::Server(why)) => why,
-            Err(MailFault::Asked(asked)) => asked.error,
+            Err(MailFault::Refused(asked)) => asked.error,
             Ok(()) => "the connection ended".to_owned(),
           };
 

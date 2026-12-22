@@ -9,7 +9,7 @@ use async_pop::response::types::DataType;
 use async_pop::response::uidl::UidlResponse;
 
 use crate::adapters::servers::{MailAccount, MailEndpoint, MailStream};
-use crate::routes::requests::MailFault;
+use crate::fault::MailFault;
 
 /// One message of the maildrop as a session lists it: its number in this session, its `UIDL` and its size.
 #[derive(Clone, Debug, PartialEq, Eq)]

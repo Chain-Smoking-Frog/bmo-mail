@@ -18,8 +18,9 @@ use rand::RngCore;
 use regex::Regex;
 use scraper::{Html, Node};
 
+use crate::fault::MailFault;
+use crate::http::Refused;
 use crate::mail::{AttachmentRef, Draft, DraftKind, MailAddress, MailMessage, MailSettings};
-use crate::routes::requests::{Asked, MailFault};
 use crate::wording::{Wording, fill};
 
 /// An attachment's bytes, ready to be written into a message.
@@ -489,11 +490,11 @@ pub fn new_message_id(address: &str) -> String {
 }
 
 /// The address a draft goes out from, or a refusal naming its missing From header.
-pub fn sender_of(draft: &Draft) -> Result<&str, Asked> {
+pub fn sender_of(draft: &Draft) -> Result<&str, Refused> {
   draft
     .from
     .as_deref()
-    .ok_or_else(|| Asked::rule("no-from", "the draft has no From header, so it has no sender"))
+    .ok_or_else(|| Refused::rule("no-from", "the draft has no From header, so it has no sender"))
 }
 
 /// The whole message, as the bytes a server takes. `date` is Unix seconds; where `message_id` is none, a new

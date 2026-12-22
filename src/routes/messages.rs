@@ -5,13 +5,14 @@ use axum::http::{Method, StatusCode};
 use axum::response::Response;
 
 use crate::announcements::{MESSAGE_CHANGED, folder_now, message_gone};
+use crate::fault::MailFault;
 use crate::http::{Answer, Call, Guard, Operation, Refused, Route, answer, inline, nothing, schema};
 use crate::imap::messages::{SETTABLE, settable_flag};
 use crate::keys::thread_key;
 use crate::labels::{label_id_of, label_keyword, list_labels};
 use crate::members::message;
 use crate::routes::downloads::part_answer;
-use crate::routes::requests::{Asked, MailFault, message_at, with_account};
+use crate::routes::requests::{message_at, with_account};
 use crate::wire::{Message, MessagePatch, MessageQuery, Page, Thread, ThreadQuery};
 
 const ACCOUNT: (&str, &str) = ("accountName", "The account's name, unique among its owner's accounts.");
@@ -76,7 +77,7 @@ impl Route for ReadMessage {
     with_account(&mut call, |mail| async move {
       let at = message_at(&id)?;
       let Some(read) = mail.mailbox.message(&at).await? else {
-        return Err(Asked::not_found("no message has that id").into());
+        return Err(Refused::not_found("no message has that id").into());
       };
 
       Ok(answer(StatusCode::OK, &message(mail.name(), read)))
@@ -122,7 +123,7 @@ impl Route for ChangeMessage {
       if let Some(unknown) = patch.add_label_ids.iter().chain(&patch.remove_label_ids).find(|id| !held(id))
       {
         return Err(
-          Asked::rule(
+          Refused::rule(
             "unknown-label",
             format!("the account holds no label {unknown}; take a label id from the account's labels"),
           )
@@ -148,11 +149,11 @@ impl Route for ChangeMessage {
       if let Some(folder) = &destination
         && !mail.mailbox.folders().await?.iter().any(|one| &one.path == folder)
       {
-        return Err(Asked::rule("unknown-folder", "the mailbox holds no folder of that name").into());
+        return Err(Refused::rule("unknown-folder", "the mailbox holds no folder of that name").into());
       }
 
       if !mail.mailbox.change_flags(&at, &add, &remove).await? {
-        return Err(Asked::not_found("no message has that id").into());
+        return Err(Refused::not_found("no message has that id").into());
       }
 
       let now = match &destination {
@@ -190,23 +191,23 @@ crate::route!(ChangeMessage);
 
 // A change judged before the mailbox is asked: it names something, each flag is one a request may set and no
 // label's keyword, and nothing is named both to add and to take off.
-fn judged(patch: &MessagePatch) -> Result<(), Asked> {
+fn judged(patch: &MessagePatch) -> Result<(), Refused> {
   if patch.names_nothing() {
-    return Err(Asked::bad_request(
+    return Err(Refused::bad_request(
       "the change names nothing; give addFlags, removeFlags, addLabelIds, removeLabelIds or folderName",
     ));
   }
 
   for flag in patch.add_flags.iter().chain(&patch.remove_flags) {
     if label_id_of(flag).is_some() {
-      return Err(Asked::rule(
+      return Err(Refused::rule(
         "flag-not-settable",
         format!("{flag} is a label's keyword; give its label id in addLabelIds or removeLabelIds"),
       ));
     }
 
     if !settable_flag(flag) {
-      return Err(Asked::rule(
+      return Err(Refused::rule(
         "flag-not-settable",
         format!("{flag} is not a flag a request may set; set only {}", SETTABLE.join(", ")),
       ));
@@ -218,7 +219,7 @@ fn judged(patch: &MessagePatch) -> Result<(), Asked> {
   if let Some(one) = both(&patch.add_flags, &patch.remove_flags)
     .or_else(|| both(&patch.add_label_ids, &patch.remove_label_ids))
   {
-    return Err(Asked::bad_request(format!(
+    return Err(Refused::bad_request(format!(
       "{one} is named both to add and to take off; name it in one of the two"
     )));
   }
@@ -290,7 +291,7 @@ impl Route for PartContent {
     with_account(&mut call, |mail| async move {
       let at = message_at(&id)?;
       let Some((opened, disposition)) = mail.mailbox.part(&at, &part).await? else {
-        return Err(Asked::not_found("no part of the message has that id").into());
+        return Err(Refused::not_found("no part of the message has that id").into());
       };
 
       Ok(part_answer(
@@ -331,11 +332,11 @@ impl Route for ReadThread {
 
     with_account(&mut call, |mail| async move {
       let Some(key) = thread_key(&id) else {
-        return Err(Asked::not_found("no thread has that id").into());
+        return Err(Refused::not_found("no thread has that id").into());
       };
       let read = mail.mailbox.thread(&key, query.folder_name.as_deref()).await?;
       let Some(first) = read.first() else {
-        return Err(Asked::not_found("no thread has that id").into());
+        return Err(Refused::not_found("no thread has that id").into());
       };
       let subject = first.listed.subject.clone();
       let messages = read.into_iter().map(|one| message(mail.name(), one)).collect();

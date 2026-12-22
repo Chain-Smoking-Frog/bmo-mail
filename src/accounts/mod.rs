@@ -10,8 +10,9 @@ use std::fmt;
 use sqlx::{SqliteConnection, SqlitePool};
 use tokio::sync::Notify;
 
+use crate::fault::MailFault;
+use crate::http::Refused;
 use crate::relations::account_object;
-use crate::routes::requests::{Asked, MailFault};
 use crate::secrets::Secrets;
 use crate::servers::{MailServer, server_on};
 use crate::wire::Fields;
@@ -95,7 +96,7 @@ pub struct Keeping {
 
 /// A name as an account is kept under, or why it is not one: 1 to 64 characters with no slash, no space and
 /// nothing unprintable, kept in lower case.
-pub fn account_name(name: &str) -> Result<String, Asked> {
+pub fn account_name(name: &str) -> Result<String, Refused> {
   let name = name.trim().to_lowercase();
   let shaped = !name.is_empty()
     && name.chars().count() <= NAME_LONGEST
@@ -104,7 +105,7 @@ pub fn account_name(name: &str) -> Result<String, Asked> {
   if shaped {
     Ok(name)
   } else {
-    Err(Asked::bad_request("an account's name is 1 to 64 characters with no slash or space"))
+    Err(Refused::bad_request("an account's name is 1 to 64 characters with no slash or space"))
   }
 }
 
@@ -231,7 +232,7 @@ impl Accounts {
   /// The key secrets are sealed with, or a refusal as not ready where the service has none.
   pub fn secrets(&self) -> Result<&Secrets, MailFault> {
     self.secrets.as_ref().ok_or_else(|| {
-      Asked::not_ready("the service has no key file, so it keeps no account's secrets").into()
+      Refused::not_ready("the service has no key file, so it keeps no account's secrets").into()
     })
   }
 
@@ -360,7 +361,7 @@ impl Accounts {
     let mut transaction = self.pool.begin().await?;
 
     if name_taken(&mut transaction, owner, &account.name, None).await? {
-      return Err(Asked::conflict("the owner holds an account of that name").into());
+      return Err(Refused::conflict("the owner holds an account of that name").into());
     }
 
     let last: Option<i64> = sqlx::query_scalar("SELECT MAX(position) FROM accounts WHERE owner = ?")
@@ -393,7 +394,7 @@ impl Accounts {
     let mut transaction = self.pool.begin().await?;
 
     if name_taken(&mut transaction, &account.owner, &account.name, Some(account.id)).await? {
-      return Err(Asked::conflict("the owner holds an account of that name").into());
+      return Err(Refused::conflict("the owner holds an account of that name").into());
     }
 
     sqlx::query(

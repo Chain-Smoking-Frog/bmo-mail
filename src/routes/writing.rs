@@ -9,12 +9,11 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 
 use crate::account_settings::read_settings;
+use crate::fault::MailFault;
 use crate::http::{Answer, Call, Guard, Operation, Refused, Route, answer, inline, nothing, schema};
 use crate::mail::{AttachmentRef, MailAddress};
 use crate::members::address_of;
-use crate::routes::requests::{
-  Asked, MailContext, MailFault, address_shaped, message_at, one_line, with_account,
-};
+use crate::routes::requests::{MailContext, address_shaped, message_at, one_line, with_account};
 use crate::wire::{
   Address, AddressQuery, Draft, DraftPatch, Mailbox, NewAttachment, NewDraft, NewReceipt, NewSend, Page,
   Receipt, Send,
@@ -73,7 +72,7 @@ impl Route for Addresses {
 crate::route!(Addresses);
 
 /// Mailboxes as a draft carries them, each address checked.
-fn recipients(list: &[Mailbox]) -> Result<Vec<MailAddress>, Asked> {
+fn recipients(list: &[Mailbox]) -> Result<Vec<MailAddress>, Refused> {
   list
     .iter()
     .map(|one| {
@@ -82,7 +81,7 @@ fn recipients(list: &[Mailbox]) -> Result<Vec<MailAddress>, Asked> {
       if address_shaped(&address.address) {
         Ok(address)
       } else {
-        Err(Asked::bad_request(format!("{} is not an address", one.address)))
+        Err(Refused::bad_request(format!("{} is not an address", one.address)))
       }
     })
     .collect()
@@ -90,7 +89,7 @@ fn recipients(list: &[Mailbox]) -> Result<Vec<MailAddress>, Asked> {
 
 /// The message a draft's start names, read with its bodies; a 422 where the account holds none.
 async fn original(mail: &MailContext, id: &str) -> Result<crate::mail::MailMessage, MailFault> {
-  let unknown = || Asked::rule("unknown-message", "the account holds no message of that id");
+  let unknown = || Refused::rule("unknown-message", "the account holds no message of that id");
   let at = message_at(id).map_err(|_| unknown())?;
 
   mail.mailbox.message(&at).await?.ok_or_else(|| unknown().into())
@@ -124,7 +123,7 @@ impl Route for CreateDraft {
       let settings = read_settings(standing.store.pool(), &mail.key()).await?;
       let draft = match (&new.reply_to, &new.forward) {
         (Some(_), Some(_)) => {
-          return Err(Asked::bad_request("a draft answers a message or carries one, not both").into());
+          return Err(Refused::bad_request("a draft answers a message or carries one, not both").into());
         }
         (Some(id), None) => {
           reply_draft(&original(&mail, id).await?, from, new.reply_all, &settings, &standing.wording)
@@ -303,7 +302,7 @@ impl Route for CreateAttachment {
     with_account(&mut call, |mail| async move {
       let bytes = STANDARD
         .decode(file.content.trim())
-        .map_err(|why| Asked::bad_request(format!("the content is not base64: {why}")))?;
+        .map_err(|why| Refused::bad_request(format!("the content is not base64: {why}")))?;
       let mut draft = mail.mailbox.draft(&id).await?;
       let mut sizes: Vec<u64> = draft
         .attachments
@@ -319,7 +318,7 @@ impl Route for CreateAttachment {
 
       if !attachments_fit(&sizes, limit) {
         return Err(
-          Asked::too_large("the file would take the draft past the size the server takes").into(),
+          Refused::too_large("the file would take the draft past the size the server takes").into(),
         );
       }
 
@@ -376,7 +375,7 @@ impl Route for CreateSend {
         None => latest,
         Some(at) if at <= now => now,
         Some(at) if at > latest => {
-          return Err(Asked::rule("send-too-late", "a send waits no longer than the undo span").into());
+          return Err(Refused::rule("send-too-late", "a send waits no longer than the undo span").into());
         }
         Some(at) => at,
       };
@@ -416,7 +415,7 @@ impl Route for ReadSend {
 
     with_account(&mut call, |mail| async move {
       let Some(send) = mail.standing.sends.send(mail.account.id, &id) else {
-        return Err(Asked::not_found("no send has that id").into());
+        return Err(Refused::not_found("no send has that id").into());
       };
 
       Ok(answer(StatusCode::OK, &send))
@@ -451,7 +450,7 @@ impl Route for CancelSend {
 
     with_account(&mut call, |mail| async move {
       let Some(cancelled) = mail.standing.sends.cancel(mail.account.id, &id) else {
-        return Err(Asked::not_found("no send has that id").into());
+        return Err(Refused::not_found("no send has that id").into());
       };
       let send = cancelled?;
       mail.standing.events.publish(SEND_CHANGED, (&mail.account).into(), &send).await;

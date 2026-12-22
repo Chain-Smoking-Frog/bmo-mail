@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 
 use crate::clients::{Reach, said_retry};
 use crate::declared;
-use crate::http::{FORBIDDEN, UPSTREAM_FAILED};
-use crate::routes::requests::{Asked, MailFault};
+use crate::fault::MailFault;
+use crate::http::{FORBIDDEN, Refused, UPSTREAM_FAILED};
 use crate::servers::{PLATFORM, link_writers};
 use crate::settings::Settings;
 
@@ -81,7 +81,7 @@ fn person(owner: &str) -> Option<i64> {
 fn unanswered(why: impl std::fmt::Display) -> MailFault {
   eprintln!("mail: the account service did not answer: {why}");
 
-  Asked::new(StatusCode::BAD_GATEWAY, UPSTREAM_FAILED, "the account service did not answer").into()
+  Refused::new(StatusCode::BAD_GATEWAY, UPSTREAM_FAILED, "the account service did not answer").into()
 }
 
 /// The sentence the account service refused with, or `otherwise` where it said none.
@@ -92,7 +92,7 @@ fn sentence(answered: &Answered, otherwise: &str) -> String {
 /// A refusal of the account service over `link`, as a route answers it.
 fn refused(answered: &Answered, link: &str) -> MailFault {
   match answered.status {
-    403 => Asked::new(
+    403 => Refused::new(
       StatusCode::FORBIDDEN,
       FORBIDDEN,
       sentence(answered, "the account service refused the change"),
@@ -101,17 +101,17 @@ fn refused(answered: &Answered, link: &str) -> MailFault {
     .next("Ask one of them to change the link's servers, or keep a server of your own.")
     .into(),
     409 if answered.body["code"] == LOCKED => {
-      Asked::new(StatusCode::CONFLICT, LOCKED, sentence(answered, "a lock above the link withholds it"))
+      Refused::new(StatusCode::CONFLICT, LOCKED, sentence(answered, "a lock above the link withholds it"))
         .into()
     }
-    404 => Asked::not_found(sentence(answered, "the link does not stand")).into(),
+    404 => Refused::not_found(sentence(answered, "the link does not stand")).into(),
     status => unanswered(format!("{NAME} answered {status}")),
   }
 }
 
 /// The refusal of a link's entry or write for an owner key that names no account of the chain's.
 fn no_person(link: &str) -> MailFault {
-  Asked::new(
+  Refused::new(
     StatusCode::FORBIDDEN,
     FORBIDDEN,
     "the owner key names no account the delegation chain knows",
@@ -219,7 +219,7 @@ impl Organisation {
   /// The chain, refused where the settings name no account service.
   fn named_chain(&self) -> Result<Chain, MailFault> {
     self.chain()?.ok_or_else(|| {
-      Asked::not_ready("the settings name no account service, so no server of a link stands").into()
+      Refused::not_ready("the settings name no account service, so no server of a link stands").into()
     })
   }
 

@@ -18,10 +18,10 @@ use sqlx::SqlitePool;
 use tokio::sync::watch;
 
 use crate::accounts::Account;
-use crate::http::Standing;
+use crate::fault::MailFault;
+use crate::http::{Refused, Standing};
 use crate::mail::{Draft, MailAddress, MailFolder, MailFolderState, MailMessage, MailRef, OpenedPart};
 use crate::routes::downloads::Disposition;
-use crate::routes::requests::{Asked, MailFault};
 use crate::rules::RulesRun;
 use crate::wire::{AccountKind, FieldKind, Fields, MessageQuery, SignIn};
 use crate::wording::Wording;
@@ -69,7 +69,7 @@ pub trait Adapter: Send + Sync + 'static {
 
   /// Finishes an authorization with what the adapter kept and what the provider answered.
   fn finish<'a>(&'a self, _kept: &'a Fields, _answer: &'a Fields) -> Pending<'a, SignedIn> {
-    Box::pin(async { Err(Asked::rule("no-authorization", "the kind signs in by password").into()) })
+    Box::pin(async { Err(Refused::rule("no-authorization", "the kind signs in by password").into()) })
   }
 
   /// The mailbox of an account of the kind.
@@ -172,9 +172,9 @@ pub fn adapter(kind: &str) -> Option<&'static dyn Adapter> {
 }
 
 /// The adapter of a kind, or a refusal naming the kind as one the service does not declare.
-pub fn declared(kind: &str) -> Result<&'static dyn Adapter, Asked> {
+pub fn declared(kind: &str) -> Result<&'static dyn Adapter, Refused> {
   adapter(kind)
-    .ok_or_else(|| Asked::rule("unknown-kind", "the service declares no kind of account of that name"))
+    .ok_or_else(|| Refused::rule("unknown-kind", "the service declares no kind of account of that name"))
 }
 
 /// An account's fields checked against its kind's: each one declared and in its place, a port a port, every
@@ -183,7 +183,7 @@ pub fn checked_fields(
   kind: &AccountKind,
   settings: &Fields,
   secrets: &Fields,
-) -> Result<(Fields, Fields), Asked> {
+) -> Result<(Fields, Fields), Refused> {
   let secret = |name: &str| {
     kind
       .fields
@@ -198,7 +198,7 @@ pub fn checked_fields(
     if secret(name) != Some(is_secret) {
       let place = if is_secret { "secrets" } else { "settings" };
 
-      return Err(Asked::bad_request(format!(
+      return Err(Refused::bad_request(format!(
         "the kind {} has no field {name} among its {place}",
         kind.name
       )));
@@ -216,14 +216,14 @@ pub fn checked_fields(
       .filter(|value| !value.is_empty());
     let Some(value) = value else {
       if field.required {
-        return Err(Asked::bad_request(format!("the field {} is required", field.name)));
+        return Err(Refused::bad_request(format!("the field {} is required", field.name)));
       }
 
       continue;
     };
 
     if field.kind == FieldKind::Port && !value.parse::<u16>().is_ok_and(|port| port > 0) {
-      return Err(Asked::bad_request(format!("the field {} is not a port", field.name)));
+      return Err(Refused::bad_request(format!("the field {} is not a port", field.name)));
     }
 
     if field.kind == FieldKind::Secret {

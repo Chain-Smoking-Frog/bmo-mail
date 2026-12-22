@@ -13,8 +13,8 @@ use sqlx::SqlitePool;
 use crate::clients::Failure;
 use crate::clients::account_service::{AccountService, Relation};
 use crate::declared;
-use crate::http::{FORBIDDEN, UPSTREAM_FAILED};
-use crate::routes::requests::{Asked, MailFault};
+use crate::fault::MailFault;
+use crate::http::{FORBIDDEN, Refused, UPSTREAM_FAILED};
 use crate::servers::own_key;
 use crate::settings::Settings;
 
@@ -80,7 +80,7 @@ impl Hold {
 fn unanswered(why: &Failure) -> MailFault {
   eprintln!("mail: the account service did not answer a relation: {why}");
 
-  Asked::new(StatusCode::BAD_GATEWAY, UPSTREAM_FAILED, "the account service did not answer").into()
+  Refused::new(StatusCode::BAD_GATEWAY, UPSTREAM_FAILED, "the account service did not answer").into()
 }
 
 /// The account service as the relations are asked of it, where the settings name one.
@@ -116,7 +116,7 @@ impl Relations {
   /// The account service, refused 503 where the settings name none, since nobody's relation can be asked then.
   fn service(&self) -> Result<&AccountService, MailFault> {
     self.account_service.as_ref().ok_or_else(|| {
-      Asked::not_ready(
+      Refused::not_ready(
         "the settings name no account service, so nobody's relation to what the service keeps is known",
       )
       .into()
@@ -274,7 +274,7 @@ impl Relations {
 
 /// The refusal of a relation for an owner key that names no person.
 pub fn no_person() -> MailFault {
-  Asked::new(
+  Refused::new(
     StatusCode::FORBIDDEN,
     FORBIDDEN,
     "the owner key names no person the account service knows",

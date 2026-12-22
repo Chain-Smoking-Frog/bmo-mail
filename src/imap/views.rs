@@ -3,13 +3,14 @@
 
 use sqlx::SqlitePool;
 
+use crate::fault::MailFault;
+use crate::http::Refused;
 use crate::imap::folders::{folders_of, role_folders, searched_folders};
 use crate::imap::messages::{Cursor, messages_page};
 use crate::imap::search::{Search, all_of, parse_mail_query};
 use crate::imap::session::MailSession;
 use crate::labels::{label_by_name, label_keyword, list_labels};
 use crate::mail::{FolderRole, MailFolder, MailMessage, MailView};
-use crate::routes::requests::{Asked, MailFault};
 use crate::wire::MessageQuery;
 
 /// How many messages a page holds where none is asked, and the most it may.
@@ -49,7 +50,7 @@ fn held_to(folders: &[MailFolder], path: &str) -> Result<Vec<MailFolder>, MailFa
   let found: Vec<MailFolder> = folders.iter().filter(|folder| folder.path == path).cloned().collect();
 
   if found.is_empty() {
-    return Err(Asked::not_found("the mailbox holds no folder of that name").into());
+    return Err(Refused::not_found("the mailbox holds no folder of that name").into());
   }
 
   Ok(found)
@@ -80,7 +81,7 @@ pub async fn view_scope(
     }
     MailView::Label { id, folder } => {
       if !list_labels(pool, account).await?.iter().any(|label| &label.id == id) {
-        return Err(Asked::not_found("no label of the account has that id").into());
+        return Err(Refused::not_found("no label of the account has that id").into());
       }
 
       return Ok(Some(ViewScope {
@@ -147,7 +148,9 @@ fn view_of(query: &MessageQuery) -> MailView {
 /// Where a page a query asks for starts, and how many messages it holds.
 pub fn page_cursor(query: &MessageQuery) -> Result<(Cursor, usize), MailFault> {
   let cursor = match (query.before, query.after) {
-    (Some(_), Some(_)) => return Err(Asked::bad_request("a page takes before or after, not both").into()),
+    (Some(_), Some(_)) => {
+      return Err(Refused::bad_request("a page takes before or after, not both").into());
+    }
     (Some(before), None) => Cursor::Before(before),
     (None, Some(after)) => Cursor::After(after),
     (None, None) => Cursor::Newest,
@@ -172,7 +175,7 @@ pub async fn page_scope(
   // Words and a label together are the words searched within the label.
   if let (MailView::Search { .. }, Some(id)) = (&view, &query.label_id) {
     if !list_labels(pool, account).await?.iter().any(|label| &label.id == id) {
-      return Err(Asked::not_found("no label of the account has that id").into());
+      return Err(Refused::not_found("no label of the account has that id").into());
     }
 
     scope.search = all_of(vec![scope.search, Search::Keyword(label_keyword(id))]);

@@ -11,8 +11,8 @@ use tokio::task::AbortHandle;
 
 use crate::accounts::Account;
 use crate::adapters::Mailbox;
-use crate::http::Standing;
-use crate::routes::requests::{Asked, MailFault};
+use crate::fault::MailFault;
+use crate::http::{Refused, Standing};
 use crate::wire::{Send, SendState};
 use crate::writing::addresses::record_addresses;
 use crate::writing::compose::sender_of;
@@ -56,11 +56,11 @@ impl Sends {
 
   /// Takes a send back while it waits: the send as it now stands, cancelled; a conflict where it has already
   /// gone, and none where the account has no such send.
-  pub fn cancel(&self, account: i64, id: &str) -> Option<Result<Send, Asked>> {
+  pub fn cancel(&self, account: i64, id: &str) -> Option<Result<Send, Refused>> {
     let mut held = held(self);
     let entry = held.get_mut(id).filter(|entry| entry.account == account)?;
     let Some(timer) = entry.timer.take() else {
-      return Some(Err(Asked::conflict("the send has already gone")));
+      return Some(Err(Refused::conflict("the send has already gone")));
     };
 
     timer.abort();
@@ -105,7 +105,7 @@ fn random_hex(bytes: usize) -> String {
 /// Why a send failed, in words for the log and the send's `failure`.
 fn failure(fault: MailFault) -> String {
   match fault {
-    MailFault::Asked(asked) => asked.error,
+    MailFault::Refused(asked) => asked.error,
     MailFault::Server(why) => why,
   }
 }
@@ -122,7 +122,7 @@ pub async fn queue_send(
   let draft = mailbox.draft(draft_id).await?;
 
   if draft.to.len() + draft.cc.len() + draft.bcc.len() == 0 {
-    return Err(Asked::rule("no-recipients", "a message to send has no recipient").into());
+    return Err(Refused::rule("no-recipients", "a message to send has no recipient").into());
   }
 
   sender_of(&draft)?;

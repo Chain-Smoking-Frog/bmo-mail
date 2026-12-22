@@ -7,7 +7,7 @@ use axum::response::Response;
 use crate::announcements::folder_now;
 use crate::http::{Answer, Call, Guard, Operation, Refused, Route, answer, inline, schema};
 use crate::members::folder;
-use crate::routes::requests::{Asked, with_account};
+use crate::routes::requests::with_account;
 use crate::wire::{Folder, FolderPatch, ListQuery, Page};
 
 const ACCOUNT: (&str, &str) = ("accountName", "The account's name, unique among its owner's accounts.");
@@ -79,14 +79,14 @@ impl Route for ChangeFolder {
 
     with_account(&mut call, |mail| async move {
       if mail.mailbox.folder_state(&path).await?.is_none() {
-        return Err(Asked::not_found("the mailbox holds no folder of that name").into());
+        return Err(Refused::not_found("the mailbox holds no folder of that name").into());
       }
 
       mail.mailbox.mark_folder(&path, patch.read).await?;
       folder_now(&mail.standing, &*mail.mailbox, &mail.account, &path).await;
 
       let Some((index, state)) = mail.mailbox.folder_state(&path).await? else {
-        return Err(Asked::not_found("the mailbox holds no folder of that name").into());
+        return Err(Refused::not_found("the mailbox holds no folder of that name").into());
       };
 
       Ok(answer(StatusCode::OK, &folder(mail.name(), index, state)))

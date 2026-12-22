@@ -3,9 +3,9 @@
 //! whether it took the sign-in, never what it was signed in with.
 
 use crate::adapters::servers::{MailAccount, MailEndpoint};
+use crate::fault::MailFault;
 use crate::imap::session::connected as imap_connected;
 use crate::pop3::session::{connected as pop3_connected, sign_in_and_quit};
-use crate::routes::requests::MailFault;
 use crate::wire::{Protocol, ServerTest};
 use crate::writing::submission::conversation;
 

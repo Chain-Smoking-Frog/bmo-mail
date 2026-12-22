@@ -11,12 +11,12 @@ use tokio::sync::watch;
 use crate::accounts::Account;
 use crate::adapters::Mailbox;
 use crate::announcements::{MESSAGE_CREATED, folder_now, message_now};
+use crate::fault::MailFault;
 use crate::http::Standing;
 use crate::imap::messages::heads;
 use crate::mail::MailRef;
 use crate::pop3::maildrop::{Maildrop, keep_flags, rows};
 use crate::pop3::{INBOX, VALIDITY};
-use crate::routes::requests::MailFault;
 use crate::rules::{message_facts, plan_rules, rule_context};
 use crate::watcher::marks::{MailMark, owe, owed, read_mark, settled, write_mark};
 use crate::writing::addresses::record_addresses;
@@ -153,7 +153,7 @@ impl Pop3Watcher {
           Err(why) => {
             let why = match why {
               MailFault::Server(why) => why,
-              MailFault::Asked(asked) => asked.error,
+              MailFault::Refused(asked) => asked.error,
             };
 
             failing = true;

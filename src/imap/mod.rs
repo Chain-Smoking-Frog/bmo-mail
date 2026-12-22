@@ -17,8 +17,8 @@ use async_imap::imap_proto::{Response, ResponseCode, Status};
 use async_imap::types::{Fetch, Flag};
 use futures::TryStreamExt;
 
+use crate::fault::MailFault;
 use crate::imap::session::ImapSession;
-use crate::routes::requests::MailFault;
 
 /// A folder's path as the server names it: modified UTF-7.
 pub fn wire_name(path: &str) -> String {

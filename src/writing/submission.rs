@@ -11,12 +11,13 @@ use mail_send::{Credentials, SmtpClient, SmtpClientBuilder};
 use smtp_proto::{EXT_START_TLS, EhloResponse};
 
 use crate::adapters::servers::{MailAccount, MailEndpoint, MailStream};
+use crate::fault::MailFault;
+use crate::http::Refused;
 use crate::imap::folders::{ensure_role_folder, folders_of, searched_folders};
 use crate::imap::search::Search;
 use crate::imap::session::MailSession;
 use crate::imap::{append_landing, store_flags, uid_search};
 use crate::mail::{Draft, DraftKind, FolderRole, MailAddress, MailRef};
-use crate::routes::requests::{Asked, MailFault};
 use crate::wire::Security;
 use crate::writing::compose::{Purpose, ResolvedAttachment, build_message, new_message_id, sender_of};
 use crate::writing::drafts::{PartSource, discard_draft, draft_named, resolve_attachments};
@@ -100,7 +101,7 @@ pub async fn conversation(
     let credentials = Credentials::new(login.login.as_str(), login.password.as_str());
 
     client.authenticate(&credentials, &capabilities).await.map_err(|why| {
-      MailFault::from(Asked::rule(
+      MailFault::from(Refused::rule(
         "sign-in-failed",
         format!("the submission server refused the sign-in: {why}"),
       ))
@@ -224,7 +225,7 @@ pub async fn outgoing(
   let recipients: Vec<_> = draft.to.iter().chain(&draft.cc).chain(&draft.bcc).cloned().collect();
 
   if recipients.is_empty() {
-    return Err(Asked::rule("no-recipients", "a message to send has no recipient").into());
+    return Err(Refused::rule("no-recipients", "a message to send has no recipient").into());
   }
 
   let attachments = resolve_attachments(source, staging, &draft.attachments).await?;
@@ -236,7 +237,7 @@ pub async fn outgoing(
   if let Some(limit) = limit
     && raw.len() as u64 > limit
   {
-    return Err(Asked::too_large("the encoded message is past the size the server takes").into());
+    return Err(Refused::too_large("the encoded message is past the size the server takes").into());
   }
 
   Ok(Outgoing {

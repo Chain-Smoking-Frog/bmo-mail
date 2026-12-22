@@ -13,6 +13,8 @@ use sqlx::SqlitePool;
 use crate::accounts::Account;
 use crate::adapters::servers::{LOGIN, MailEndpoint, PASSWORD, field, refused_sign_in, servers_of};
 use crate::adapters::{Adapter, Context, Mailbox, Pending, Watch};
+use crate::fault::MailFault;
+use crate::http::Refused;
 use crate::imap::folders::folders_of;
 use crate::imap::messages::{
   change_held_flags, delete_forever, find_part_by_cid, folder_state, folder_states, inbox_unseen,
@@ -25,7 +27,6 @@ use crate::imap::watcher::Watcher;
 use crate::labels::strip_label;
 use crate::mail::{Draft, MailAddress, MailFolder, MailFolderState, MailMessage, MailRef, OpenedPart};
 use crate::routes::downloads::Disposition;
-use crate::routes::requests::{Asked, MailFault};
 use crate::rules::{RulesRun, run_rules_over_folder};
 use crate::wire::{AccountKind, FieldKind, KindServers, MessageQuery, Protocol, SignIn};
 use crate::wording::Wording;
@@ -186,7 +187,7 @@ impl Mailbox for ImapSmtpMailbox {
   fn discard_draft<'a>(&'a self, draft_id: &'a str) -> Pending<'a, ()> {
     Box::pin(async move {
       let Some(at) = find_draft(&self.session, draft_id).await? else {
-        return Err(Asked::not_found("no draft has that id").into());
+        return Err(Refused::not_found("no draft has that id").into());
       };
 
       discard_draft(&self.session, &at).await

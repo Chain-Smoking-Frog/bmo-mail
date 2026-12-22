@@ -18,9 +18,9 @@ use tokio::sync::{broadcast, watch};
 use tokio_stream::wrappers::BroadcastStream;
 
 use crate::accounts::Account;
+use crate::fault::MailFault;
 use crate::http::{Answer, Call, GONE, Guard, Operation, Refused, Route, answer, inline, schema};
 use crate::relations::{Hold, Relations, account_object};
-use crate::routes::requests::MailFault;
 use crate::wire::{Event, EventQuery, Page};
 
 // How many live events a slow reader may fall behind before it misses the oldest of them; it resumes from the

@@ -4,11 +4,11 @@
 
 use sqlx::SqlitePool;
 
+use crate::fault::MailFault;
 use crate::imap::messages::{heads, message_of};
 use crate::mail::MailMessage;
 use crate::pop3::DRAFTS;
 use crate::pop3::mime::read_whole;
-use crate::routes::requests::MailFault;
 
 /// The flags a draft carries until a request changes them.
 pub const DRAFT_FLAGS: [&str; 2] = ["\\Draft", "\\Seen"];

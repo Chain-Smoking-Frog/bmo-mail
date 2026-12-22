@@ -13,6 +13,8 @@ use sqlx::SqlitePool;
 use crate::accounts::Account;
 use crate::adapters::servers::{LOGIN, MailEndpoint, PASSWORD, field, refused_sign_in, servers_of};
 use crate::adapters::{Adapter, Context, Mailbox, Pending, Watch};
+use crate::fault::MailFault;
+use crate::http::Refused;
 use crate::imap::messages::{Cursor, heads, message_of};
 use crate::imap::part_number;
 use crate::imap::views::{page_cursor, page_scope};
@@ -32,7 +34,6 @@ use crate::pop3::session::open;
 use crate::pop3::watcher::Pop3Watcher;
 use crate::pop3::{DRAFTS, INBOX};
 use crate::routes::downloads::Disposition;
-use crate::routes::requests::{Asked, MailFault};
 use crate::rules::{RulesRun, message_facts, plan_rules, rule_context};
 use crate::wire::{AccountKind, FieldKind, KindServers, MessageQuery, Protocol, SignIn};
 use crate::wording::Wording;
@@ -46,7 +47,7 @@ pub const KIND: &str = "pop3-smtp";
 
 /// The refusal of what moves mail on a POP3 account.
 fn not_offered() -> MailFault {
-  Asked::rule("not-offered", "mail on a POP3 account never moves between folders").into()
+  Refused::rule("not-offered", "mail on a POP3 account never moves between folders").into()
 }
 
 /// The adapter.
@@ -435,7 +436,7 @@ impl Pop3SmtpMailbox {
           keep_draft_flags(self.pool(), self.key(), draft.id, &marked(&draft.flags)).await?;
         }
       }
-      _ => return Err(Asked::not_found("the mailbox holds no folder of that name").into()),
+      _ => return Err(Refused::not_found("the mailbox holds no folder of that name").into()),
     }
 
     Ok(())
@@ -490,7 +491,7 @@ impl Pop3SmtpMailbox {
   }
 
   async fn draft_named(&self, draft_id: &str) -> Result<Draft, MailFault> {
-    let unknown = || MailFault::from(Asked::not_found("no draft has that id"));
+    let unknown = || MailFault::from(Refused::not_found("no draft has that id"));
     let found = draft_row_named(self.pool(), self.key(), &bare_id(draft_id))
       .await?
       .ok_or_else(unknown)?;
@@ -520,7 +521,7 @@ impl Pop3SmtpMailbox {
 
   async fn discard(&self, draft_id: &str) -> Result<(), MailFault> {
     let Some(found) = draft_row_named(self.pool(), self.key(), &bare_id(draft_id)).await? else {
-      return Err(Asked::not_found("no draft has that id").into());
+      return Err(Refused::not_found("no draft has that id").into());
     };
 
     forget_draft(self.pool(), self.key(), found.id).await
@@ -556,10 +557,10 @@ impl Pop3SmtpMailbox {
 
   async fn receipt(&self, at: &MailRef, wording: &Wording) -> Result<(), MailFault> {
     let Some(message) = self.message_at(at).await? else {
-      return Err(Asked::not_found("no message has that id").into());
+      return Err(Refused::not_found("no message has that id").into());
     };
     let Some(to) = message.receipt_to.clone() else {
-      return Err(Asked::rule("no-receipt-asked", "the message asks for no read receipt").into());
+      return Err(Refused::rule("no-receipt-asked", "the message asks for no read receipt").into());
     };
     let account = &self.maildrop.login.address;
     let raw = build_receipt(&message, account, wording, chrono::Utc::now().timestamp())?;
@@ -683,7 +684,9 @@ impl Mailbox for Pop3SmtpMailbox {
 
   fn delete_forever<'a>(&'a self, _at: &'a MailRef) -> Pending<'a, ()> {
     Box::pin(async {
-      Err(Asked::rule("outside-trash", "a POP3 account has no spam or trash folder to delete from").into())
+      Err(
+        Refused::rule("outside-trash", "a POP3 account has no spam or trash folder to delete from").into(),
+      )
     })
   }
 

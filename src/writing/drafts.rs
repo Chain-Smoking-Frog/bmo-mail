@@ -7,6 +7,8 @@ use std::path::Path;
 use mail_parser::{Address, HeaderName, MessageParser, MimeHeaders};
 
 use crate::adapters::Pending;
+use crate::fault::MailFault;
+use crate::http::Refused;
 use crate::imap::conversation::id_key;
 use crate::imap::folders::{ensure_role_folder, folders_of, role_folders};
 use crate::imap::messages::{open_part, read_message};
@@ -17,7 +19,6 @@ use crate::mail::{
   AttachmentRef, Draft, DraftKind, FolderRole, MailAddress, MailMessage, MailRef, OpenedPart,
 };
 use crate::members::{bare_id, mailbox};
-use crate::routes::requests::{Asked, MailFault};
 use crate::wire;
 use crate::writing::compose::{
   DRAFT_KIND_HEADER, DRAFT_ORIGINAL_HEADER, Purpose, ResolvedAttachment, build_message, data_images,
@@ -140,7 +141,7 @@ pub async fn save_draft(
       let replaced = draft.saved.as_ref().filter(|saved| saved.folder == folder).map(|saved| saved.uid);
 
       found.into_iter().filter(|uid| Some(*uid) != replaced).max().ok_or_else(|| {
-        Asked::rule("draft-not-placed", "the server did not say where it put the saved draft")
+        Refused::rule("draft-not-placed", "the server did not say where it put the saved draft")
       })?
     }
   };
@@ -289,12 +290,12 @@ pub fn draft_of(source: &[u8], message: &MailMessage, at: &MailRef) -> Option<Dr
 /// The draft a `Message-ID` names, opened, or a 404.
 pub async fn draft_named(session: &MailSession, draft_id: &str) -> Result<Draft, MailFault> {
   let Some(at) = find_draft(session, draft_id).await? else {
-    return Err(Asked::not_found("no draft has that id").into());
+    return Err(Refused::not_found("no draft has that id").into());
   };
 
   open_draft(session, &at)
     .await?
-    .ok_or_else(|| Asked::not_found("no draft has that id").into())
+    .ok_or_else(|| Refused::not_found("no draft has that id").into())
 }
 
 /// Saves a draft and opens it again where it now stands, so its attachments name the parts of the copy that

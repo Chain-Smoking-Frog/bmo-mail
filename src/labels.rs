@@ -5,11 +5,12 @@
 use rand::RngCore;
 use sqlx::SqlitePool;
 
+use crate::fault::MailFault;
+use crate::http::Refused;
 use crate::imap::folders::folders_of;
 use crate::imap::search::Search;
 use crate::imap::session::MailSession;
 use crate::imap::{store_flags, uid_search};
-use crate::routes::requests::{Asked, MailFault};
 use crate::wire::Label;
 
 /// The keyword names Maildir keeps per folder in its files; a keyword past them lives only in the server's
@@ -69,7 +70,7 @@ fn checked_name(name: &str) -> Result<String, MailFault> {
   let trimmed = name.trim();
 
   if trimmed.is_empty() || trimmed.encode_utf16().count() > NAME_LIMIT {
-    return Err(Asked::bad_request("a label's name is empty or longer than 60 characters").into());
+    return Err(Refused::bad_request("a label's name is empty or longer than 60 characters").into());
   }
 
   Ok(trimmed.to_owned())
@@ -87,13 +88,13 @@ pub async fn create_label(
 
   if labels.len() >= MAX_LABELS {
     return Err(
-      Asked::rule("too-many-labels", format!("the account holds the most labels it may, {MAX_LABELS}"))
+      Refused::rule("too-many-labels", format!("the account holds the most labels it may, {MAX_LABELS}"))
         .into(),
     );
   }
 
   if labels.iter().any(|label| label.name == wanted) {
-    return Err(Asked::conflict("the account has a label of that name").into());
+    return Err(Refused::conflict("the account has a label of that name").into());
   }
 
   let mut id = [0u8; 5];
@@ -134,7 +135,7 @@ pub async fn update_label(
 ) -> Result<Label, MailFault> {
   let mut labels = list_labels(pool, account).await?;
   let Some(at) = labels.iter().position(|one| one.id == id) else {
-    return Err(Asked::not_found("no label of the account has that id").into());
+    return Err(Refused::not_found("no label of the account has that id").into());
   };
   let name = match name {
     Some(name) => checked_name(name)?,
@@ -142,7 +143,7 @@ pub async fn update_label(
   };
 
   if labels.iter().any(|one| one.id != id && one.name == name) {
-    return Err(Asked::conflict("the account has a label of that name").into());
+    return Err(Refused::conflict("the account has a label of that name").into());
   }
 
   let mut label = labels.remove(at);
@@ -197,7 +198,7 @@ pub async fn strip_label(session: &MailSession, id: &str) -> Result<(), MailFaul
 /// Deletes the label from the store; a label the account does not hold is a 404.
 pub async fn forget_label(pool: &SqlitePool, account: &str, id: &str) -> Result<(), MailFault> {
   if !list_labels(pool, account).await?.iter().any(|label| label.id == id) {
-    return Err(Asked::not_found("no label of the account has that id").into());
+    return Err(Refused::not_found("no label of the account has that id").into());
   }
 
   sqlx::query("DELETE FROM labels WHERE account = ? AND id = ?")

@@ -9,6 +9,8 @@ use async_imap::types::Fetch;
 use chrono::{Days, NaiveDate};
 use mail_parser::{Address, HeaderName, MessageParser};
 
+use crate::fault::MailFault;
+use crate::http::Refused;
 use crate::imap::charset::{decode_transfer, part_text};
 use crate::imap::conversation::{conversation_key, id_key};
 use crate::imap::folders::{folders_of, list_folders};
@@ -25,7 +27,6 @@ use crate::mail::{
   FolderRole, MailAddress, MailFolder, MailFolderState, MailListMessage, MailMessage, MailPart, MailParts,
   MailRef, OpenedPart,
 };
-use crate::routes::requests::{Asked, MailFault};
 
 /// The part of a body a snippet is cut from, before its encoding is undone.
 const SNIPPET_BYTES: usize = 800;
@@ -768,7 +769,7 @@ pub async fn delete_forever(session: &MailSession, at: &MailRef) -> Result<(), M
   let role = folders.iter().find(|one| one.path == at.folder).and_then(|one| one.role);
 
   if role != Some(FolderRole::Junk) && role != Some(FolderRole::Trash) {
-    return Err(Asked::rule("outside-trash", "a message to delete is not in spam or trash").into());
+    return Err(Refused::rule("outside-trash", "a message to delete is not in spam or trash").into());
   }
 
   let mut connection = session.folder(&at.folder).await?;
@@ -776,7 +777,7 @@ pub async fn delete_forever(session: &MailSession, at: &MailRef) -> Result<(), M
     let found = uid_fetch(connection.session(), &[at.uid], "(UID)").await?;
 
     if found.is_empty() {
-      return Err(Asked::not_found("no message has that id").into());
+      return Err(Refused::not_found("no message has that id").into());
     }
 
     let uidplus = connection.session().capabilities().await.map_err(MailFault::server)?.has_str("UIDPLUS");

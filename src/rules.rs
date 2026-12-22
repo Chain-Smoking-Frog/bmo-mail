@@ -8,13 +8,15 @@ use std::collections::HashMap;
 use mail_parser::{Address, HeaderName, MessageParser};
 use sqlx::SqlitePool;
 
+use crate::fault::MailFault;
+use crate::http::Refused;
 use crate::imap::folders::{ensure_role, list_folders};
 use crate::imap::messages::move_uids;
 use crate::imap::session::{Connection, MailSession};
 use crate::imap::{store_flags, uid_fetch, uid_search};
 use crate::labels::{label_id_of, label_keyword, list_labels};
 use crate::mail::{FolderRole, MailRule, RuleAction, RuleCondition, RuleDraft, RuleField, RuleMatch};
-use crate::routes::requests::{Asked, MailFault, address_shaped};
+use crate::routes::requests::address_shaped;
 use crate::wire::{RuleMatching, RulePatch};
 
 /// What a rule is judged against: a message's senders and recipients (addresses and names), its subject
@@ -331,7 +333,7 @@ pub fn checked_rule(
   on: bool,
 ) -> Result<RuleDraft, MailFault> {
   if matching.conditions.is_empty() || actions.is_empty() {
-    return Err(Asked::bad_request("a rule has no condition or no action").into());
+    return Err(Refused::bad_request("a rule has no condition or no action").into());
   }
 
   let conditions = matching
@@ -339,13 +341,13 @@ pub fn checked_rule(
     .iter()
     .map(|condition| {
       if condition.contains.trim().is_empty() {
-        return Err(Asked::bad_request("a condition contains nothing"));
+        return Err(Refused::bad_request("a condition contains nothing"));
       }
 
       let header = condition.header.as_deref().map(str::trim).filter(|header| !header.is_empty());
 
       if condition.field == RuleField::Header && header.is_none() {
-        return Err(Asked::bad_request("a header condition names no header"));
+        return Err(Refused::bad_request("a header condition names no header"));
       }
 
       Ok(RuleCondition {
@@ -364,7 +366,7 @@ pub fn checked_rule(
     };
 
     if !named {
-      return Err(Asked::bad_request("a label action names no label, or a move no folder").into());
+      return Err(Refused::bad_request("a label action names no label, or a move no folder").into());
     }
   }
 
@@ -436,7 +438,7 @@ pub async fn update_rule(
 ) -> Result<MailRule, MailFault> {
   let mut rules = list_rules(pool, account).await?;
   let Some(at) = rules.iter().position(|rule| rule.id == id) else {
-    return Err(Asked::not_found("no rule of the account has that id").into());
+    return Err(Refused::not_found("no rule of the account has that id").into());
   };
   let mut rule = rules.remove(at);
   let matching = patch.matching.clone().unwrap_or_else(|| RuleMatching {
@@ -468,7 +470,7 @@ pub async fn delete_rule(pool: &SqlitePool, account: &str, id: i64) -> Result<()
     .await?;
 
   if deleted.rows_affected() == 0 {
-    return Err(Asked::not_found("no rule of the account has that id").into());
+    return Err(Refused::not_found("no rule of the account has that id").into());
   }
 
   Ok(())
@@ -494,7 +496,7 @@ pub async fn add_spam_sender(
   let clean = address.trim().to_lowercase();
 
   if !address_shaped(&clean) {
-    return Err(Asked::bad_request("the sender is not an address").into());
+    return Err(Refused::bad_request("the sender is not an address").into());
   }
 
   let added = sqlx::query(
@@ -518,7 +520,7 @@ pub async fn remove_spam_sender(pool: &SqlitePool, account: &str, address: &str)
     .await?;
 
   if removed.rows_affected() == 0 {
-    return Err(Asked::not_found("the sender is not on the always-spam list").into());
+    return Err(Refused::not_found("the sender is not on the always-spam list").into());
   }
 
   Ok(())

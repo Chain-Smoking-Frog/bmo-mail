@@ -11,11 +11,11 @@ use sqlx::SqlitePool;
 use tokio::sync::{Mutex, MutexGuard};
 
 use crate::adapters::servers::{MailAccount, MailEndpoint};
+use crate::fault::MailFault;
 use crate::mail::MailParts;
 use crate::pop3::INBOX;
 use crate::pop3::mime::{Whole, read_whole};
 use crate::pop3::session::{Listed, Pop3Session, open};
-use crate::routes::requests::MailFault;
 
 /// How long a listing brought up to date is taken as it stands before a read asks the server again.
 const FRESH: Duration = Duration::from_secs(10);

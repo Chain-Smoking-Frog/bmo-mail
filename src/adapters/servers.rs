@@ -16,7 +16,8 @@ use tokio_rustls::rustls::pki_types::ServerName;
 use tokio_rustls::rustls::{ClientConfig, RootCertStore};
 
 use crate::accounts::Account;
-use crate::routes::requests::{Asked, MailFault};
+use crate::fault::MailFault;
+use crate::http::Refused;
 use crate::wire::{FieldKind, Fields, KindField, Security, ServerAuth};
 
 /// The fields every such account names its login by.
@@ -172,11 +173,11 @@ pub fn field(name: &str, kind: FieldKind, required: bool) -> KindField {
 /// out of the answer.
 pub fn refused_sign_in(address: &str, why: MailFault) -> MailFault {
   let why = match why {
-    MailFault::Asked(asked) => asked.error,
+    MailFault::Refused(asked) => asked.error,
     MailFault::Server(why) => why,
   };
 
   eprintln!("mail: an account of {address} did not sign in: {why}");
 
-  MailFault::from(Asked::rule("sign-in-failed", "the account's servers did not take its sign-in"))
+  MailFault::from(Refused::rule("sign-in-failed", "the account's servers did not take its sign-in"))
 }

@@ -4,7 +4,7 @@
 
 use sqlx::SqlitePool;
 
-use crate::routes::requests::MailFault;
+use crate::fault::MailFault;
 
 /// The high-water mark of a folder: the UID validity it was taken under and the highest UID handled.
 #[derive(Clone, Debug, PartialEq, Eq)]

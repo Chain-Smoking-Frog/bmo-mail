@@ -9,9 +9,9 @@ use serde_json::json;
 
 use crate::announcements::ACCOUNT_DELETED;
 use crate::events::About;
+use crate::fault::MailFault;
 use crate::http::{Answer, Call, Guard, Operation, Refused, Route, Standing, answer, inline};
 use crate::relations::{ADMIN, account_object, server_object};
-use crate::routes::requests::MailFault;
 use crate::servers::own_holder;
 use crate::wire::{OwnerHeld, RemovalCounts, Removed, UnitHeld, UnitRemovalQuery};
 
@@ -68,7 +68,7 @@ async fn govern_unit(standing: &Standing, caller: &str, unit: &str) -> Result<()
   match standing.organisation.writable(&unit_link(unit), caller).await {
     Ok(true) => Ok(()),
     Ok(false) => Err(not_governed("the unit's servers")),
-    Err(MailFault::Asked(asked)) if asked.status == StatusCode::FORBIDDEN => {
+    Err(MailFault::Refused(asked)) if asked.status == StatusCode::FORBIDDEN => {
       Err(not_governed("the unit's servers"))
     }
     Err(fault) => Err(fault.into()),
