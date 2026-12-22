@@ -32,7 +32,7 @@ use crate::mail::{
 const SNIPPET_BYTES: usize = 800;
 
 /// The most of one body part a message's view reads. A body past it is shown cut.
-const BODY_BYTES: usize = 2 * 1024 * 1024;
+pub const BODY_BYTES: usize = 2 * 1024 * 1024;
 
 /// The system flags and keywords a request may set or clear. A label's keyword is the other thing a request
 /// may set, and is checked by its own form.
@@ -73,7 +73,8 @@ pub struct Heads {
   pub receipt_to: Option<String>,
 }
 
-fn addresses(address: Option<&Address<'_>>) -> Vec<MailAddress> {
+/// The mailboxes of an address header, in lower case.
+pub fn addresses(address: Option<&Address<'_>>) -> Vec<MailAddress> {
   address
     .map(|address| {
       address
@@ -262,7 +263,8 @@ struct Hit {
   at: i64,
 }
 
-fn day_of(millis: i64) -> NaiveDate {
+/// The day, in UTC, of a time in Unix milliseconds.
+pub fn day_of(millis: i64) -> NaiveDate {
   chrono::DateTime::from_timestamp_millis(millis).unwrap_or_default().date_naive()
 }
 

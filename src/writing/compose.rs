@@ -21,6 +21,7 @@ use scraper::{Html, Node};
 use crate::fault::MailFault;
 use crate::http::Refused;
 use crate::mail::{AttachmentRef, Draft, DraftKind, MailAddress, MailMessage, MailSettings};
+use crate::members::bare_id;
 use crate::wording::{Wording, fill};
 
 /// An attachment's bytes, ready to be written into a message.
@@ -471,11 +472,6 @@ fn addresses_of(list: &[MailAddress]) -> Address<'static> {
   Address::from(list.iter().map(address_of).collect::<Vec<_>>())
 }
 
-/// A message ID without its angle brackets, as the builder writes one.
-fn bare(id: &str) -> String {
-  id.trim().trim_start_matches('<').trim_end_matches('>').to_owned()
-}
-
 /// A new message ID without its angle brackets: random hex at the domain of `address`, `localhost` where
 /// it has none. Every message this service writes is named this way, so no ID carries the machine's name.
 pub fn new_message_id(address: &str) -> String {
@@ -507,7 +503,7 @@ pub fn build_message(
   date: i64,
 ) -> Result<Vec<u8>, MailFault> {
   let message_id = match message_id {
-    Some(id) => bare(id),
+    Some(id) => bare_id(id),
     None => new_message_id(sender_of(draft)?),
   };
   let id_seed: String = message_id
@@ -568,12 +564,12 @@ pub fn build_message(
   message = message.message_id(message_id);
 
   if let Some(id) = &draft.in_reply_to {
-    message = message.in_reply_to(bare(id));
+    message = message.in_reply_to(bare_id(id));
   }
 
   if !draft.references.is_empty() {
-    message =
-      message.references(MessageId::from(draft.references.iter().map(|id| bare(id)).collect::<Vec<_>>()));
+    message = message
+      .references(MessageId::from(draft.references.iter().map(|id| bare_id(id)).collect::<Vec<_>>()));
   }
 
   if draft.receipt {

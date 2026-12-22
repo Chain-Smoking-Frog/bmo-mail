@@ -11,7 +11,7 @@ use crate::fault::MailFault;
 use crate::http::Refused;
 use crate::imap::conversation::id_key;
 use crate::imap::folders::{ensure_role_folder, folders_of, role_folders};
-use crate::imap::messages::{open_part, read_message};
+use crate::imap::messages::{addresses, open_part, read_message};
 use crate::imap::search::Search;
 use crate::imap::session::MailSession;
 use crate::imap::{append_landing, expunge, flag_name, store_flags, uid_fetch, uid_search};
@@ -178,22 +178,9 @@ pub async fn discard_draft(session: &MailSession, at: &MailRef) -> Result<(), Ma
   connection.settle(done)
 }
 
-fn addresses(address: Option<&Address<'_>>) -> Vec<MailAddress> {
-  address
-    .map(|address| {
-      address
-        .iter()
-        .filter_map(|one| {
-          let mail = one.address().filter(|mail| !mail.is_empty())?;
-
-          Some(MailAddress {
-            name: one.name().unwrap_or("").to_owned(),
-            address: mail.to_lowercase(),
-          })
-        })
-        .collect()
-    })
-    .unwrap_or_default()
+/// The mailboxes of a saved draft's address header, those with no address left out.
+fn recipients(address: Option<&Address<'_>>) -> Vec<MailAddress> {
+  addresses(address).into_iter().filter(|one| !one.address.is_empty()).collect()
 }
 
 /// A saved draft, back in the shape it is written in: its headers and bodies parsed from the message itself,
@@ -259,9 +246,9 @@ pub fn draft_of(source: &[u8], message: &MailMessage, at: &MailRef) -> Option<Dr
       .and_then(|from| from.first())
       .and_then(|one| one.address())
       .map(str::to_lowercase),
-    to: addresses(parsed.to()),
-    cc: addresses(parsed.cc()),
-    bcc: addresses(parsed.bcc()),
+    to: recipients(parsed.to()),
+    cc: recipients(parsed.cc()),
+    bcc: recipients(parsed.bcc()),
     subject: parsed.subject().unwrap_or("").to_owned(),
     html,
     attachments: message

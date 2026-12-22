@@ -109,13 +109,22 @@ async fn chosen_servers(
   let incoming = reached_server(standing, owner, incoming).await?;
   let outgoing = reached_server(standing, owner, outgoing).await?;
 
-  if incoming.protocol() != protocols.incoming || outgoing.protocol() != protocols.outgoing {
-    return Err(
-      Refused::rule("server-mismatch", "a server is not of the protocol the account's kind reaches").into(),
-    );
-  }
+  of_protocol(&incoming, protocols.incoming)?;
+  of_protocol(&outgoing, protocols.outgoing)?;
 
   Ok((Some(incoming), Some(outgoing)))
+}
+
+/// Refuses a server that is not of the protocol the account's kind reaches it by.
+fn of_protocol(server: &MailServer, protocol: Protocol) -> Result<(), Refused> {
+  if server.protocol() == protocol {
+    Ok(())
+  } else {
+    Err(Refused::rule(
+      "server-mismatch",
+      "a server is not of the protocol the account's kind reaches",
+    ))
+  }
 }
 
 /// The server an account's change leaves it on: the one it stood on where the change names none or the same, else
@@ -136,11 +145,7 @@ async fn changed_server(
   };
   let server = reached_server(standing, owner, wanted).await?;
 
-  if server.protocol() != protocol {
-    return Err(
-      Refused::rule("server-mismatch", "a server is not of the protocol the account's kind reaches").into(),
-    );
-  }
+  of_protocol(&server, protocol)?;
 
   Ok(Some(server))
 }

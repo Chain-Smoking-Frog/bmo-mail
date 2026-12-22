@@ -12,16 +12,13 @@ use crate::http::Refused;
 use crate::imap::messages::{change_flags, read_message};
 use crate::imap::session::MailSession;
 use crate::mail::{MailMessage, MailRef};
+use crate::members::bare_id;
 use crate::wording::{Wording, fill};
 use crate::writing::compose::new_message_id;
 use crate::writing::submission::submit;
 
 /// What the report names the service as.
 const REPORTING_AGENT: &str = "bmo-mail";
-
-fn bare(id: &str) -> String {
-  id.trim().trim_start_matches('<').trim_end_matches('>').to_owned()
-}
 
 /// The disposition notification for a message that asked for one: a line for a person to read, and the
 /// machine-readable report.
@@ -61,7 +58,7 @@ pub fn build_receipt(
     .message_id(new_message_id(account));
 
   if let Some(id) = &original.listed.message_id {
-    message = message.in_reply_to(bare(id)).references(bare(id));
+    message = message.in_reply_to(bare_id(id)).references(bare_id(id));
   }
 
   message.body(body).write_to_vec().map_err(MailFault::server)

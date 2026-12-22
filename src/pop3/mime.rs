@@ -5,11 +5,9 @@
 use mail_parser::{Message, MessageParser, MessagePart, MimeHeaders, PartType};
 
 use crate::imap::charset::{decode_transfer, part_text};
+use crate::imap::messages::BODY_BYTES;
 use crate::imap::structure::{place, snippet_text};
 use crate::mail::{MailPart, MailParts, OpenedPart};
-
-/// The most of one body part a message's view reads. A body past it is shown cut.
-const BODY_BYTES: usize = 2 * 1024 * 1024;
 
 /// A whole message, read: its parts, its decoded bodies and the snippet a list shows of it.
 #[derive(Debug, Default)]

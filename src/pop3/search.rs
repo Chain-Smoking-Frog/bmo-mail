@@ -4,7 +4,7 @@
 
 use chrono::NaiveDate;
 
-use crate::imap::messages::Heads;
+use crate::imap::messages::{Heads, day_of};
 use crate::imap::search::Search;
 use crate::mail::MailAddress;
 use crate::rules::MessageFacts;
@@ -25,10 +25,6 @@ fn holds_people(people: &[MailAddress], wanted: &str) -> bool {
   people
     .iter()
     .any(|one| holds_text(&one.address, wanted) || holds_text(&one.name, wanted))
-}
-
-fn day(at: i64) -> NaiveDate {
-  chrono::DateTime::from_timestamp_millis(at).unwrap_or_default().date_naive()
 }
 
 impl Judged<'_> {
@@ -56,8 +52,8 @@ impl Judged<'_> {
       Search::Header(name, value) => {
         self.facts.headers.get(&name.to_lowercase()).is_some_and(|held| holds_text(held, value))
       }
-      Search::Before(date) => day(self.at) < *date,
-      Search::Since(date) => day(self.at) >= *date,
+      Search::Before(date) => day_of(self.at) < *date,
+      Search::Since(date) => day_of(self.at) >= *date,
       Search::Not(inner) => !self.meets(inner),
       Search::Or(any) => any.iter().any(|one| self.meets(one)),
       Search::And(all) => all.iter().all(|one| self.meets(one)),

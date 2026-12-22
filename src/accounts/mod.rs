@@ -156,6 +156,24 @@ async fn departed(connection: &mut SqliteConnection, id: i64) -> Result<(), Mail
   Ok(())
 }
 
+/// Deletes an account's row and every row the store holds under it, marking its object forgotten.
+async fn delete_rows(connection: &mut SqliteConnection, id: i64) -> Result<(), MailFault> {
+  sqlx::query("DELETE FROM accounts WHERE id = ?")
+    .bind(id)
+    .execute(&mut *connection)
+    .await?;
+  departed(connection, id).await?;
+
+  for table in ACCOUNT_TABLES {
+    sqlx::query(&format!("DELETE FROM {table} WHERE account = ?"))
+      .bind(id.to_string())
+      .execute(&mut *connection)
+      .await?;
+  }
+
+  Ok(())
+}
+
 /// Keeps an account on a connection already in a transaction, placed at `position`, and answers its id. Its
 /// secrets are sealed under that id once the row stands.
 pub async fn keep(
@@ -451,18 +469,7 @@ impl Accounts {
   pub async fn forget_id(&self, id: i64) -> Result<(), MailFault> {
     let mut transaction = self.pool.begin().await?;
 
-    sqlx::query("DELETE FROM accounts WHERE id = ?")
-      .bind(id)
-      .execute(&mut *transaction)
-      .await?;
-    departed(&mut transaction, id).await?;
-
-    for table in ACCOUNT_TABLES {
-      sqlx::query(&format!("DELETE FROM {table} WHERE account = ?"))
-        .bind(id.to_string())
-        .execute(&mut *transaction)
-        .await?;
-    }
+    delete_rows(&mut transaction, id).await?;
 
     transaction.commit().await?;
     self.touch();
@@ -474,18 +481,7 @@ impl Accounts {
   pub async fn remove(&self, account: &Account) -> Result<(), MailFault> {
     let mut transaction = self.pool.begin().await?;
 
-    sqlx::query("DELETE FROM accounts WHERE id = ?")
-      .bind(account.id)
-      .execute(&mut *transaction)
-      .await?;
-    departed(&mut transaction, account.id).await?;
-
-    for table in ACCOUNT_TABLES {
-      sqlx::query(&format!("DELETE FROM {table} WHERE account = ?"))
-        .bind(account.store_key())
-        .execute(&mut *transaction)
-        .await?;
-    }
+    delete_rows(&mut transaction, account.id).await?;
 
     let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM accounts WHERE owner = ? ORDER BY position, id")
       .bind(&account.owner)
