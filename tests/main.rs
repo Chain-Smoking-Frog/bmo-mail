@@ -2,7 +2,6 @@
 //! module of it, sharing the process.
 
 mod accounts;
-mod baseline;
 mod console;
 mod declared;
 mod drafts;
