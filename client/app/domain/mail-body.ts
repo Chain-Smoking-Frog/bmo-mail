@@ -13,13 +13,13 @@ import { pairedColor } from "./mail-frame";
 // that reads against its own background, since this is the one place every element of a body passes
 // through with its style still its own.
 
-export interface CleanBody {
+interface CleanBody {
   html: string;
   // Whether anything was held back from the web, which is what puts up the bar that shows it.
   blocked: boolean;
 }
 
-export interface CleanOptions {
+interface CleanOptions {
   // Whether the web may be reached for this message: its remote images and styles shown.
   allowRemote: boolean;
   // Where an image the message carries by `cid:` is fetched from.

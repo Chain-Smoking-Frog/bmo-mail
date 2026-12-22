@@ -8,9 +8,7 @@ type Schemas = components["schemas"];
 
 export type MailAccount = Schemas["Account"];
 export type MailAccountKind = Schemas["AccountKind"];
-export type MailKindField = Schemas["KindField"];
 export type NewMailAccount = Schemas["NewAccount"];
-export type MailAccountPatch = Schemas["AccountPatch"];
 export type MailAuthorization = Schemas["Authorization"];
 export type MailServer = Schemas["Server"];
 export type NewMailServer = Schemas["NewServer"];
@@ -28,21 +26,21 @@ export type FolderRole = Schemas["FolderRole"];
 export type MailMailbox = Schemas["Mailbox"];
 export type MailMessage = Schemas["Message"];
 export type MailMessagePage = Schemas["MessagePage"];
-export type MailPart = Schemas["Part"];
+type MailPart = Schemas["Part"];
 export type MailThread = Schemas["Thread"];
 export type MailMessagePatch = Schemas["MessagePatch"];
 export type MailLabel = Schemas["Label"];
 export type MailAddress = Schemas["Address"];
 export type Draft = Schemas["Draft"];
 export type DraftPatch = Schemas["DraftPatch"];
-export type DraftAttachment = Schemas["DraftAttachment"];
-export type DraftKind = Schemas["DraftKind"];
+type DraftAttachment = Schemas["DraftAttachment"];
+type DraftKind = Schemas["DraftKind"];
 export type MailSend = Schemas["Send"];
 export type MailRule = Schemas["Rule"];
 export type NewRule = Schemas["NewRule"];
 export type RulePatch = Schemas["RulePatch"];
-export type RuleMatching = Schemas["RuleMatching"];
-export type RuleCondition = Schemas["RuleCondition"];
+type RuleMatching = Schemas["RuleMatching"];
+type RuleCondition = Schemas["RuleCondition"];
 export type RuleAction = Schemas["RuleAction"];
 export type RuleField = Schemas["RuleField"];
 export type MailSettings = Schemas["Settings"];
@@ -54,13 +52,13 @@ export const SEEN = "\\Seen";
 export const FLAGGED = "\\Flagged";
 export const JUNK = "$Junk";
 export const NOT_JUNK = "$NotJunk";
-export const RECEIPT_ANSWERED = "$MDNSent";
+const RECEIPT_ANSWERED = "$MDNSent";
 
 export function isRead(message: Pick<MailMessage, "flags">): boolean {
   return message.flags.includes(SEEN);
 }
 
-export function isStarred(message: Pick<MailMessage, "flags">): boolean {
+function isStarred(message: Pick<MailMessage, "flags">): boolean {
   return message.flags.includes(FLAGGED);
 }
 

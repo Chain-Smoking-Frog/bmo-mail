@@ -10,12 +10,12 @@ import type { Ref } from "vue";
 const MAIL_COLUMNS_KEY = "bmo-mail.columns";
 
 // A column nobody dragged has no width here at all, and takes the width its own contents ask for instead.
-export interface MailColumnWidths {
+interface MailColumnWidths {
   from: number | null;
   date: number | null;
 }
 
-export interface MailColumnSettings {
+interface MailColumnSettings {
   widths: Ref<MailColumnWidths>;
   setWidth: (column: "from" | "date", width: number | null) => void;
 }

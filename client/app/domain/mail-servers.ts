@@ -74,7 +74,7 @@ export function holderWords(t: Translate, holder: ServerHolder): string {
   return holder.name ?? holder.link;
 }
 
-export interface HolderGroup {
+interface HolderGroup {
   holder: ServerHolder;
   servers: MailServer[];
 }

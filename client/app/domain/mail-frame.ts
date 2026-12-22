@@ -7,12 +7,12 @@ import { linkParts } from "./mail-links";
 
 // The two text colours the frame draws in: one for a light surface, one for a dark one. They are
 // the pair the console's own themes use, so a mail reads like the rest of the console.
-export const ON_LIGHT = "#111827";
-export const ON_DARK = "#e5e7eb";
+const ON_LIGHT = "#111827";
+const ON_DARK = "#e5e7eb";
 
 // How far a body may be shrunk before shrinking stops buying anything. Past half size the letters
 // are too small to read, so the rest of the width is reached by scrolling the frame instead.
-export const MIN_BODY_SCALE = 0.5;
+const MIN_BODY_SCALE = 0.5;
 
 // The element the frame's body is wrapped in, which is what the scaling is applied to.
 export const FIT_ID = "bmo-fit";
@@ -130,7 +130,7 @@ export function pairedColor(background: string): string | null {
 // layout table whose cells will not narrow keeps the proportions its sender drew instead of being
 // cut off at the frame's edge. Shrinking stops at half size; past that the body keeps half size and
 // the frame scrolls sideways over the rest.
-export interface BodyFit {
+interface BodyFit {
   // What to lay the body out at, as a CSS width; empty where it already fits.
   width: string;
   // The transform that brings that width inside the frame; empty where it already fits.

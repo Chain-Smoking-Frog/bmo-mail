@@ -59,14 +59,14 @@ export const MAIL_DRAG = "application/x-mail-conversations";
 // `folder:<path>`, or `search`.
 export type MailViewKey = string;
 
-export interface MailPlace {
+interface MailPlace {
   account: string;
   view: MailViewKey;
   // The open conversation, by its key; null when only the list is open.
   thread: string | null;
 }
 
-export const MAIL_BASE = "/mail";
+const MAIL_BASE = "/mail";
 
 // The label column of the composer's rows. A label and its field stand side by side, so the labels
 // share one column wide enough for the longest of them on one line: a column narrower than that
@@ -110,7 +110,7 @@ export function parseMailPath(segments: readonly string[], firstAccount: string 
   return { account, view: decode(segments[1]) ?? "inbox", thread: decode(segments[2]) ?? null };
 }
 
-export function isRole(view: MailViewKey): view is FolderRole {
+function isRole(view: MailViewKey): view is FolderRole {
   return (NAV_ROLES as readonly string[]).includes(view);
 }
 
@@ -231,7 +231,7 @@ const ROW_FIXED_PX = 2 * 12 + MAIL_ROW_LEAD_PX + 16 + 4 * 8;
 
 // The least subject a one-line row is worth standing for: about eleven Hangul characters at the
 // row's text size, which still says which thread a row is. Below it the row stacks instead.
-export const MAIL_SUBJECT_LEAST_PX = 160;
+const MAIL_SUBJECT_LEAST_PX = 160;
 
 // Whether a list this wide stands its rows on one line, and at what sender width. The sender gives
 // way first, down to its floor, so the subject is the last cell cut (docs/mail.md, 「The screen」).
@@ -334,7 +334,7 @@ export const CREATE_KEY = "c";
 
 // A key the mail screen answers on a desktop, and what it does. A key typed into a field is the
 // field's, never a shortcut; so is one held with a modifier.
-export type MailShortcut = "search" | "next" | "previous" | "select" | "star" | "trash" | "reply" | "reply-all" | "forward";
+type MailShortcut = "search" | "next" | "previous" | "select" | "star" | "trash" | "reply" | "reply-all" | "forward";
 
 // Each key with what it does, and whether that moves mail between folders: such a key does nothing on an
 // account whose kind moves none.
@@ -350,7 +350,7 @@ const SHORTCUTS: Record<string, { shortcut: MailShortcut; moves: boolean }> = {
   f: { shortcut: "forward", moves: false },
 };
 
-export function isTypingTarget(target: EventTarget | null): boolean {
+function isTypingTarget(target: EventTarget | null): boolean {
   if (target === null || typeof (target as HTMLElement).closest !== "function") {
     return false;
   }

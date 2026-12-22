@@ -7,7 +7,7 @@ import type { MailEvent } from "../../shared/mail";
 // it read on its own; where the service no longer keeps the events since then it refuses the stream, and
 // the screen opens it afresh and reads its collections again.
 
-export const MAIL_EVENT_KINDS = ["message.created", "message.changed", "message.deleted", "folder.changed", "send.changed"] as const;
+const MAIL_EVENT_KINDS = ["message.created", "message.changed", "message.deleted", "folder.changed", "send.changed"] as const;
 
 // How long a stream the service refused waits before it is opened afresh.
 const REOPEN_MS = 3_000;

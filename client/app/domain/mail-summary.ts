@@ -7,7 +7,7 @@ import type { Ref } from "vue";
 // 「Reaching the open tabs」): read when the screen mounts, and again whenever the screen hears that a
 // folder's counts moved or the stream had to be opened afresh.
 
-export interface MailSummaryHandle {
+interface MailSummaryHandle {
   summary: Ref<MailSummary | null>;
   refresh: () => Promise<void>;
 }

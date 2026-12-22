@@ -3,7 +3,7 @@ import { webAddresses } from "bmo-text/web-address";
 // The web addresses a plain-text body's words carry, read by the one rule every place that finds them
 // shares (bmo-text's web-address): a bare address ends where the sentence takes over.
 
-export interface LinkPart {
+interface LinkPart {
   text: string;
   // The address a part opens, or null for words.
   href: string | null;

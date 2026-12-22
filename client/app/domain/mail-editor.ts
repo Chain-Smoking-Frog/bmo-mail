@@ -10,13 +10,13 @@ import type { Translate } from "bmo-ui/shared/wording";
 // How large a picture may be. The message is capped by the submission server's own size, and a
 // picture written into the markup grows by a third on its way there; this is the line past which
 // one picture would eat that whole allowance.
-export const IMAGE_BYTES = 2 * 1024 * 1024;
+const IMAGE_BYTES = 2 * 1024 * 1024;
 
 export class MailImageError extends Error {}
 
 // Whether a file is a picture this editor takes. A browser hands over its own reading of the type,
 // and anything it does not call a picture is left to the attachment list instead.
-export function isImageFile(file: { type: string }): boolean {
+function isImageFile(file: { type: string }): boolean {
   return file.type.startsWith("image/");
 }
 
@@ -112,7 +112,7 @@ export function editorToolbar(t: Translate): EditorToolbarItem[][] {
 // The toolbar's marks in the order a hand reaches for them while writing a mail: the inline marks, the
 // lists, the headings and the alignments, then undo, redo and clearing. A toolbar short of room stands
 // the first of them and folds the rest (docs/mail.md, 「Writing」).
-export function marksByReach(groups: EditorToolbarItem[][]): EditorToolbarItem[] {
+function marksByReach(groups: EditorToolbarItem[][]): EditorToolbarItem[] {
   const [history = [], headings = [], inline = [], align = [], lists = [], clearing = []] = groups;
 
   return [...inline, ...lists, ...headings, ...align, ...history, ...clearing];

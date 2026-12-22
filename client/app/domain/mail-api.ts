@@ -8,7 +8,6 @@ import type {
   FolderRole,
   MailAccount,
   MailAccountKind,
-  MailAccountPatch,
   MailAuthorization,
   MailAddress,
   MailFolder,
@@ -73,10 +72,6 @@ export function addMailAccount(account: NewMailAccount): Promise<MailAccount> {
   return $fetch<MailAccount>(mailAddress("/accounts"), { method: "POST", body: account });
 }
 
-export function changeMailAccount(name: string, patch: MailAccountPatch): Promise<MailAccount> {
-  return $fetch<MailAccount>(mailAddress(`/accounts/${segment(name)}`), { method: "PATCH", body: patch });
-}
-
 export async function removeMailAccount(name: string): Promise<void> {
   await $fetch(mailAddress(`/accounts/${segment(name)}`), { method: "DELETE" });
 }
@@ -110,7 +105,7 @@ export function testMailServer(test: NewMailServerTest): Promise<MailServerTest>
 
 // What a change of messages asks for: flags set and taken off, labels added and taken away, a folder to
 // move into.
-export interface MailChange {
+interface MailChange {
   add?: string[];
   remove?: string[];
   addLabels?: string[];

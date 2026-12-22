@@ -337,5 +337,5 @@ onBeforeUnmount(() => {
   if (settling !== null) clearTimeout(settling);
 });
 
-defineExpose({ start, isOpen: () => open.value });
+defineExpose({ start });
 </script>
