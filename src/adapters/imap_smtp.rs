@@ -15,11 +15,9 @@ use crate::adapters::servers::{LOGIN, MailEndpoint, PASSWORD, field, refused_sig
 use crate::adapters::{Adapter, Context, Mailbox, Pending, Watch};
 use crate::fault::MailFault;
 use crate::http::Refused;
-use crate::imap::folders::folders_of;
-use crate::imap::messages::{
-  change_held_flags, delete_forever, find_part_by_cid, folder_state, folder_states, inbox_unseen,
-  mark_folder, move_message, open_part, read_message, read_row_of, read_thread,
-};
+use crate::imap::changes::{change_held_flags, delete_forever, mark_folder, move_message};
+use crate::imap::folders::{folder_state, folder_states, folders_of, inbox_unseen};
+use crate::imap::messages::{find_part_by_cid, open_part, read_message, read_row_of, read_thread};
 use crate::imap::part_number;
 use crate::imap::session::{MailSession, open};
 use crate::imap::views::page_of;

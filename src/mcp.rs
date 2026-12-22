@@ -270,11 +270,7 @@ struct SendInput {
   send_at: Option<i64>,
 }
 
-fn client_failed(failure: ClientFailure) -> ToolFailure {
-  ToolFailure::Client(failure)
-}
-
-/// The eight tools.
+/// The ten tools.
 pub fn tools() -> Vec<MailTool> {
   vec![
     tool(
@@ -282,7 +278,7 @@ pub fn tools() -> Vec<MailTool> {
       "The mail accounts: each one's name, which every other tool takes as accountName, its address and its \
        inbox's unread count.",
       "GET /accounts",
-      |client, query: ListQuery| async move { client.accounts(&query).await.map_err(client_failed) },
+      |client, query: ListQuery| async move { client.accounts(&query).await.map_err(ToolFailure::Client) },
     ),
     tool(
       "mail_folders",
@@ -295,7 +291,7 @@ pub fn tools() -> Vec<MailTool> {
           limit: asked.limit,
         };
 
-        client.folders(&asked.account_name, &query).await.map_err(client_failed)
+        client.folders(&asked.account_name, &query).await.map_err(ToolFailure::Client)
       },
     ),
     tool(
@@ -309,7 +305,7 @@ pub fn tools() -> Vec<MailTool> {
           limit: asked.limit,
         };
 
-        client.labels(&asked.account_name, &query).await.map_err(client_failed)
+        client.labels(&asked.account_name, &query).await.map_err(ToolFailure::Client)
       },
     ),
     tool(
@@ -327,7 +323,7 @@ pub fn tools() -> Vec<MailTool> {
           limit: asked.limit,
         };
 
-        client.messages(&asked.account_name, &query).await.map_err(client_failed)
+        client.messages(&asked.account_name, &query).await.map_err(ToolFailure::Client)
       },
     ),
     tool(
@@ -335,7 +331,10 @@ pub fn tools() -> Vec<MailTool> {
       "One message with its plain-text and HTML bodies and its parts.",
       "GET /accounts/{accountName}/messages/{messageId}",
       |client, asked: MessageInput| async move {
-        client.message(&asked.account_name, &asked.message_id).await.map_err(client_failed)
+        client
+          .message(&asked.account_name, &asked.message_id)
+          .await
+          .map_err(ToolFailure::Client)
       },
     ),
     tool(
@@ -354,7 +353,7 @@ pub fn tools() -> Vec<MailTool> {
         };
         let changed = client.change_message(&asked.account_name, &asked.message_id, &patch).await;
 
-        match changed.map_err(client_failed)? {
+        match changed.map_err(ToolFailure::Client)? {
           Some(message) => Ok::<Message, ToolFailure>(message),
           None => Err(ToolFailure::Unanswered(
             "The message moved, but the server did not say where.".to_owned(),
@@ -372,7 +371,7 @@ pub fn tools() -> Vec<MailTool> {
         client
           .thread(&asked.account_name, &asked.thread_id, &query)
           .await
-          .map_err(client_failed)
+          .map_err(ToolFailure::Client)
       },
     ),
     tool(
@@ -387,7 +386,7 @@ pub fn tools() -> Vec<MailTool> {
           forward: asked.forward,
         };
 
-        client.create_draft(&asked.account_name, &draft).await.map_err(client_failed)
+        client.create_draft(&asked.account_name, &draft).await.map_err(ToolFailure::Client)
       },
     ),
     tool(
@@ -409,7 +408,7 @@ pub fn tools() -> Vec<MailTool> {
         client
           .change_draft(&asked.account_name, &asked.draft_id, &patch)
           .await
-          .map_err(client_failed)
+          .map_err(ToolFailure::Client)
       },
     ),
     tool(
@@ -423,7 +422,7 @@ pub fn tools() -> Vec<MailTool> {
           send_at: asked.send_at,
         };
 
-        client.create_send(&asked.account_name, &send).await.map_err(client_failed)
+        client.create_send(&asked.account_name, &send).await.map_err(ToolFailure::Client)
       },
     ),
   ]

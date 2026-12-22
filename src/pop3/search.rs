@@ -2,8 +2,6 @@
 //! search box's criteria judged against each message's head and the flags the service keeps for it. Words match
 //! the subject and the addresses, never the text, since reading the text would fetch every message whole.
 
-use chrono::NaiveDate;
-
 use crate::imap::messages::{Heads, day_of};
 use crate::imap::search::Search;
 use crate::mail::MailAddress;

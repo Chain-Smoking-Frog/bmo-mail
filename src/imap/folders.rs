@@ -9,7 +9,7 @@ use futures::TryStreamExt;
 use crate::fault::MailFault;
 use crate::imap::session::{Connection, MailSession};
 use crate::imap::{path_of, wire_name};
-use crate::mail::{FolderRole, MailFolder};
+use crate::mail::{FolderRole, MailFolder, MailFolderState};
 
 impl FolderRole {
   /// The names a folder of the role goes by where nothing marks it, the first being the one a missing
@@ -133,4 +133,74 @@ pub fn searched_folders(folders: &[MailFolder]) -> Vec<MailFolder> {
     .filter(|folder| folder.role != Some(FolderRole::Junk) && folder.role != Some(FolderRole::Trash))
     .cloned()
     .collect()
+}
+
+/// A folder with its counts as the server answers them now.
+async fn state_of(connection: &mut Connection, folder: MailFolder) -> Result<MailFolderState, MailFault> {
+  let status = connection
+    .session()
+    .status(wire_name(&folder.path), "(MESSAGES UNSEEN)")
+    .await
+    .map_err(MailFault::server)?;
+
+  Ok(MailFolderState {
+    folder,
+    unseen: status.unseen.unwrap_or(0),
+    total: status.exists,
+  })
+}
+
+/// Every folder of the mailbox with its unread and total counts.
+pub async fn folder_states(session: &MailSession) -> Result<Vec<MailFolderState>, MailFault> {
+  let mut connection = session.connection().await?;
+  let done = async {
+    let folders = list_folders(&mut connection).await?;
+    let mut states = Vec::new();
+
+    for folder in folders {
+      states.push(state_of(&mut connection, folder).await?);
+    }
+
+    Ok(states)
+  }
+  .await;
+
+  connection.settle(done)
+}
+
+/// One folder with its counts, and its place among the folders; none where the mailbox holds no folder of
+/// that name.
+pub async fn folder_state(
+  session: &MailSession,
+  path: &str,
+) -> Result<Option<(usize, MailFolderState)>, MailFault> {
+  let mut connection = session.connection().await?;
+  let done = async {
+    let folders = list_folders(&mut connection).await?;
+    let Some((index, folder)) = folders.into_iter().enumerate().find(|(_, folder)| folder.path == path)
+    else {
+      return Ok(None);
+    };
+    Ok(Some((index, state_of(&mut connection, folder).await?)))
+  }
+  .await;
+
+  connection.settle(done)
+}
+
+/// The unread messages of the inbox.
+pub async fn inbox_unseen(session: &MailSession) -> Result<u32, MailFault> {
+  let mut connection = session.connection().await?;
+  let done = async {
+    let status = connection
+      .session()
+      .status(wire_name("INBOX"), "(UNSEEN)")
+      .await
+      .map_err(MailFault::server)?;
+
+    Ok(status.unseen.unwrap_or(0))
+  }
+  .await;
+
+  connection.settle(done)
 }

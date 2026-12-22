@@ -7,7 +7,7 @@ use axum::response::Response;
 use crate::announcements::{MESSAGE_CHANGED, folder_now, message_gone};
 use crate::fault::MailFault;
 use crate::http::{Answer, Call, Guard, Operation, Refused, Route, answer, inline, nothing, schema};
-use crate::imap::messages::{SETTABLE, settable_flag};
+use crate::imap::changes::{SETTABLE, settable_flag};
 use crate::keys::thread_key;
 use crate::labels::{label_id_of, label_keyword, list_labels};
 use crate::members::message;

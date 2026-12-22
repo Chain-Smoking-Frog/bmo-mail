@@ -10,8 +10,8 @@ use sqlx::SqlitePool;
 
 use crate::fault::MailFault;
 use crate::http::Refused;
+use crate::imap::changes::move_uids;
 use crate::imap::folders::{ensure_role, list_folders};
-use crate::imap::messages::move_uids;
 use crate::imap::session::{Connection, MailSession};
 use crate::imap::{store_flags, uid_fetch, uid_search};
 use crate::labels::{label_id_of, label_keyword, list_labels};
