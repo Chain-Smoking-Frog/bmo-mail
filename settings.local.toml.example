@@ -8,11 +8,6 @@ token = "mail-token"
 [store]
 path = "/srv/bmo-mail/mail.db"
 
-[accounts]
-# The accounts file this instance imports once; its owner line names whose accounts they are. A development
-# instance names its own, never a deployment's.
-file = "/srv/bmo-mail/env/mail-accounts"
-
 [secrets]
 # The key file the accounts' secrets are sealed with: 32 random bytes as base64 on one line.
 key_file = "/srv/bmo-mail/env/mail-secrets.key"

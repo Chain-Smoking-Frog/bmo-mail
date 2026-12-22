@@ -42,7 +42,6 @@ use std::time::Duration;
 
 use tokio::net::TcpListener;
 
-use crate::accounts::import::{Imported, import_accounts_file};
 use crate::http::Standing;
 use crate::secrets::Secrets;
 use crate::settings::Settings;
@@ -116,7 +115,7 @@ async fn keep_related(standing: Arc<Standing>) {
   }
 }
 
-/// Opens the store and the key, imports the accounts file where it waits, starts the watchers, then answers the
+/// Opens the store and the key, starts the watchers, then answers the
 /// routes on the settings' address until the process is told to stop; then ends the event streams, waits for
 /// the calls in flight, and lets the watchers and every account's connection go.
 pub async fn serve(settings: Settings) -> Result<(), String> {
@@ -133,16 +132,6 @@ pub async fn serve(settings: Settings) -> Result<(), String> {
 
   if standing.accounts.all().await.is_err() {
     return Err("the accounts in the store do not open under the key file's key".to_owned());
-  }
-
-  match import_accounts_file(standing.store.pool(), &standing.accounts, &standing.settings).await {
-    Ok(Imported::Now(count)) => eprintln!("mail: imported {count} accounts from the accounts file"),
-    Ok(Imported::Before) => {}
-    Ok(Imported::Waiting(why)) if standing.settings.accounts.file.is_some() => {
-      eprintln!("mail: the accounts file waits to be imported: {why}");
-    }
-    Ok(Imported::Waiting(_)) => {}
-    Err(why) => eprintln!("mail: the accounts file could not be imported: {why:?}"),
   }
 
   declared::start(Arc::clone(&standing), Duration::from_secs(5));

@@ -11,9 +11,7 @@ use futures::future::BoxFuture;
 use sqlx::SqlitePool;
 
 use crate::accounts::Account;
-use crate::adapters::servers::{
-  LOGIN, MailAccount, MailEndpoint, PASSWORD, field, refused_sign_in, servers_of,
-};
+use crate::adapters::servers::{LOGIN, MailEndpoint, PASSWORD, field, refused_sign_in, servers_of};
 use crate::adapters::{Adapter, Context, Mailbox, Pending, Watch};
 use crate::imap::folders::folders_of;
 use crate::imap::messages::{
@@ -37,14 +35,6 @@ use crate::writing::submission::{self, SendingLimit, send_draft};
 
 /// The kind's name.
 pub const KIND: &str = "imap-smtp";
-
-/// The settings and secrets of an account of the accounts file, as this kind keeps them.
-pub fn file_fields(account: &MailAccount) -> (Fields, Fields) {
-  let settings = Fields::from([(LOGIN.to_owned(), account.login.clone())]);
-  let secrets = Fields::from([(PASSWORD.to_owned(), account.password.clone())]);
-
-  (settings, secrets)
-}
 
 /// The adapter.
 pub struct ImapSmtp;

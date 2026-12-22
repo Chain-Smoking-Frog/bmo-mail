@@ -323,7 +323,7 @@ impl Relations {
 
   /// Writes the platform's owner relation on the event stream, then the owner relation of every account and own
   /// server the store files under a key other than the one
-  /// last related to it — one kept before the relations stood, or one the accounts file imported — removing the
+  /// last related to it, such as one kept before the relations stood, removing the
   /// earlier key's, and records the key it wrote. The store records no person beside an owner, so it writes no
   /// `member` relation. A key that names no person is left
   /// unrelated and counted; a failure of the account service stops the pass, which the next one takes up.

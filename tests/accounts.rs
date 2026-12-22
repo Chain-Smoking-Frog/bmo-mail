@@ -1,14 +1,11 @@
 //! The accounts (`docs/mail.md`, 「Accounts and credentials」, 「Who reaches what」; `docs/api.md`, 「Accounts」):
 //! their routes, a person reaching the accounts the account service answers they hold a relation on and no
-//! other, their secrets sealed at rest, and the accounts file imported once into the owner key's accounts with
-//! everything the store held for each address.
+//! other, their secrets sealed at rest, and each owner relation written once.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bmo_mail::accounts::file::parse_accounts_file;
-use bmo_mail::accounts::import::{Imported, import_accounts_file};
 use bmo_mail::accounts::{Account, Keeping};
 use bmo_mail::client::{ClientFailure, MailClient};
 use bmo_mail::http::{Standing, router};
@@ -531,163 +528,47 @@ async fn an_account_without_its_kind_or_its_name_is_refused_naming_what_is_missi
   assert!(one.accounts(&ListQuery::default()).await.unwrap().items.is_empty());
 }
 
-/// The accounts the store files under an owner key.
-async fn filed_under(standing: &Standing, owner: &str) -> Vec<Account> {
-  standing
-    .accounts
-    .all()
-    .await
-    .unwrap()
-    .into_iter()
-    .filter(|one| one.owner == owner)
-    .collect()
-}
-
-const ACCOUNTS_FILE: &str = "# the stand-in server
-owner 21
-imap 127.0.0.1 993 imap.example.com
-smtp 127.0.0.1 587 -
-account first@example.com first-login first-password
-account Second@example.com second-login second-password
-";
-
 #[tokio::test]
-async fn the_accounts_file_is_imported_once_with_what_the_store_held() {
-  let folder = scratch("import");
-  let file = folder.join("mail-accounts");
+async fn the_settling_pass_writes_each_owner_relation_once() {
+  let folder = scratch("settling");
   let key_file = folder.join("mail-secrets.key");
 
-  std::fs::write(&file, ACCOUNTS_FILE).expect("the accounts file is written");
   std::fs::write(&key_file, base64_of(&KEY)).expect("the key file is written");
 
-  let (relations, service_keys) = stand_in().await;
-  let mut keys = vec![
-    ("BMO_MAIL_ACCOUNTS__FILE", file.display().to_string()),
-    ("BMO_MAIL_SECRETS__KEY_FILE", key_file.display().to_string()),
-  ];
-
-  keys.extend(service_keys.iter().cloned());
-
+  let (relations, keys) = stand_in().await;
   let read = settings(&folder, &keys);
   let store = Store::open(&read.store.path).await.expect("the store opens");
-  let pool = store.pool();
-
-  for (table, columns, values) in [
-    (
-      "labels",
-      "account, id, name, color, position, created_at",
-      "?, 'l1', 'Work', '#112233', 1, 0",
-    ),
-    ("settings", "account, signature, receipt_default, show_images", "?, 'sig', 0, 0"),
-    ("marks", "account, folder, uid_validity, last_uid", "?, 'INBOX', '5', 41"),
-  ] {
-    sqlx::query(&format!("INSERT INTO {table} ({columns}) VALUES ({values})"))
-      .bind("second@example.com")
-      .execute(pool)
-      .await
-      .expect("a row of the address stands");
-  }
-
-  sqlx::query("INSERT INTO events (kind, account, at, data) VALUES ('folder.changed', 'second', 0, '{}')")
-    .execute(pool)
+  let secrets = Secrets::read(&key_file).expect("the key file reads");
+  let standing = Standing::new(read.clone(), store, Wording::load(&read).unwrap(), Some(secrets));
+  let pool = standing.store.pool();
+  let (incoming, outgoing) = unanswered_servers(&standing, OWNER).await;
+  let kept = standing
+    .accounts
+    .add(
+      OWNER,
+      &Keeping {
+        name: "first".to_owned(),
+        kind: "imap-smtp".to_owned(),
+        address: "first@example.com".to_owned(),
+        settings: Fields::new(),
+        secrets: fields(&[("password", "not-a-real-one")]),
+        incoming_server: Some(incoming),
+        outgoing_server: Some(outgoing),
+      },
+    )
     .await
-    .expect("an event of the account stands");
+    .expect("the account is kept");
 
-  let without_key = Standing::new(read.clone(), store.clone(), Wording::load(&read).unwrap(), None);
+  let sealed: Vec<u8> = sqlx::query_scalar("SELECT secret FROM accounts").fetch_one(pool).await.unwrap();
 
-  assert!(matches!(
-    import_accounts_file(pool, &without_key.accounts, &read).await.unwrap(),
-    Imported::Waiting(_)
-  ));
+  assert!(!sealed.windows(14).any(|window| window == b"not-a-real-one"));
 
-  let secrets = Secrets::read(read.secrets.key_file.as_deref().unwrap()).expect("the key file reads");
-  let standing = Standing::new(read.clone(), store.clone(), Wording::load(&read).unwrap(), Some(secrets));
-
-  assert_eq!(import_accounts_file(pool, &standing.accounts, &read).await.unwrap(), Imported::Now(2));
-
-  let imported = filed_under(&standing, "21").await;
-  let shapes: Vec<(&str, &str, i64)> = imported
-    .iter()
-    .map(|one| (one.name.as_str(), one.kind.as_str(), one.position))
-    .collect();
-
-  assert_eq!(shapes, [("first", "imap-smtp", 1), ("second", "imap-smtp", 2)]);
-  assert_eq!(imported[1].address, "second@example.com");
-  assert_eq!(imported[1].secrets.get("password").map(String::as_str), Some("second-password"));
-  assert_eq!(imported[1].settings.get("login").map(String::as_str), Some("second-login"));
-  assert_eq!(imported[0].server_ids(), imported[1].server_ids());
-
-  let imap = imported[1].incoming.as_ref().expect("the account names its IMAP server");
-  let smtp = imported[1].outgoing.as_ref().expect("the account names its submission server");
-
-  assert_eq!(
-    (
-      imap.draft.protocol,
-      imap.draft.port,
-      imap.draft.security,
-      imap.draft.tls_name.as_deref()
-    ),
-    (Protocol::Imap, 993, Security::Tls, Some("imap.example.com"))
-  );
-  assert_eq!((smtp.draft.protocol, smtp.draft.security), (Protocol::Smtp, Security::None));
-  assert_eq!(imap.owner(), Some("21"));
-
-  // The settling pass writes the owner relation of each imported account and own server.
   let settled = standing.relations.settle(pool).await.expect("the relations settle");
-  let first = account_object(imported[0].id);
 
-  assert_eq!((settled.related, settled.unrelated), (4, 0));
-  assert_eq!(relations.lock().unwrap().on(&first), [("user:21".to_owned(), "owner".to_owned())]);
+  assert_eq!((settled.related, settled.unrelated), (3, 0));
+  assert_eq!(
+    relations.lock().unwrap().on(&account_object(kept.id)),
+    [(format!("user:{OWNER}"), "owner".to_owned())]
+  );
   assert_eq!(standing.relations.settle(pool).await.unwrap().related, 0);
-
-  let sealed: Vec<u8> = sqlx::query_scalar("SELECT secret FROM accounts WHERE name = 'second'")
-    .fetch_one(pool)
-    .await
-    .unwrap();
-
-  assert!(!sealed.windows(15).any(|window| window == b"second-password"));
-
-  let second = imported[1].store_key();
-
-  for table in ["labels", "settings", "marks"] {
-    let moved: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table} WHERE account = ?"))
-      .bind(&second)
-      .fetch_one(pool)
-      .await
-      .unwrap();
-
-    assert_eq!(moved, 1, "the {table} row stays the account's");
-  }
-
-  let owned: (Option<String>, Option<i64>) =
-    sqlx::query_as("SELECT owner, account_id FROM events WHERE account = 'second'")
-      .fetch_one(pool)
-      .await
-      .unwrap();
-
-  assert_eq!(owned, (Some("21".to_owned()), Some(imported[1].id)));
-
-  std::fs::remove_file(&file).expect("the accounts file goes");
-  assert_eq!(import_accounts_file(pool, &standing.accounts, &read).await.unwrap(), Imported::Before);
-  assert_eq!(filed_under(&standing, "21").await.len(), 2);
-}
-
-#[test]
-fn an_accounts_file_names_whose_accounts_it_holds() {
-  let unowned = ACCOUNTS_FILE.replace("owner 21\n", "");
-  let twice = ACCOUNTS_FILE.replace("owner 21\n", "owner 21\nowner 22\n");
-  let named = ACCOUNTS_FILE.replace("owner 21\n", "owner tester\n");
-
-  assert_eq!(parse_accounts_file(ACCOUNTS_FILE).expect("the file reads").owner, "21");
-
-  for (text, why) in [
-    (unowned.as_str(), "mail accounts file: it needs an owner line"),
-    (twice.as_str(), "mail accounts file, line 3: a second owner line"),
-    (
-      named.as_str(),
-      "mail accounts file, line 2: an owner line names an account id, which is a number",
-    ),
-  ] {
-    assert_eq!(parse_accounts_file(text).unwrap_err().to_string(), why);
-  }
 }

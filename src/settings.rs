@@ -33,7 +33,6 @@ pub struct Settings {
   pub folder: PathBuf,
   pub server: Server,
   pub store: Store,
-  pub accounts: Accounts,
   pub secrets: Secrets,
   pub staging: Staging,
   pub watcher: Watcher,
@@ -66,15 +65,6 @@ pub struct Server {
 pub struct Store {
   /// The SQLite file.
   pub path: PathBuf,
-}
-
-/// The accounts file imported once (`docs/mail.md`, 「The accounts file, imported once」); the file names whose its
-/// accounts are.
-#[derive(Clone, Debug, Deserialize)]
-pub struct Accounts {
-  /// The file; an empty one is none, and nothing is imported.
-  #[serde(default)]
-  pub file: Option<PathBuf>,
 }
 
 /// The key file an account's secrets are sealed with (`docs/mail.md`, 「Accounts and credentials」).
@@ -271,11 +261,6 @@ impl Settings {
     settings.store.path = dir.join(&settings.store.path);
     settings.staging.dir = dir.join(&settings.staging.dir);
     settings.console.dir = dir.join(&settings.console.dir);
-    settings.accounts.file = settings
-      .accounts
-      .file
-      .filter(|file| !file.as_os_str().is_empty())
-      .map(|file| dir.join(file));
     settings.secrets.key_file = settings
       .secrets
       .key_file

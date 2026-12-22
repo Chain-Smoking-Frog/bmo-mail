@@ -4,8 +4,6 @@
 //! is keyed by the account's id, so a rename moves nothing and a removal takes it all.
 
 pub mod authorizations;
-pub mod file;
-pub mod import;
 
 use std::fmt;
 

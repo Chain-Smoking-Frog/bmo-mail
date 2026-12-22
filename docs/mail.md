@@ -181,7 +181,7 @@ machine」). Whose person a call answers for, and when it answers at all, is `do
   that is not one holds nothing.
 - **The filed-under key and the relation are kept together.** Each account and own server records the key it
   was last written the owner of; at start, and until it succeeds, the service writes the owner relation of every
-  one whose filed-under key differs — one kept before the relations stood, or one imported — and takes the
+  one whose filed-under key differs — one kept before the relations stood — and takes the
   earlier key's off. The store records one person to an account or an own server, its owner, and nobody beside:
   every `member` relation is the console's to give.
 - **A forgotten account's relations outlive it for the event window,** a day, so whoever reached it still reads
@@ -195,30 +195,6 @@ machine」). Whose person a call answers for, and when it answers at all, is `do
   answers that `system:root` is a viewer of that object; deleting the tuple ends it.
 - **The hosted tool reads a path of this machine** only for a person holding `editor` on `mail/machine:files`
   (`docs/api.md`, 「The hosted tool」).
-
-### The accounts file, imported once
-
-- **A deployment that read its mailboxes from an accounts file moves them into the store once.** At
-  start, while no import has been made, the service reads the file the setting `accounts.file` names
-  and keeps each account it names as an `imap-smtp` account filed under the owner key the file names, in the
-  file's order, its password encrypted, on the file's IMAP and submission servers kept as that key's own server
-  records — a record the key already holds with the same settings is taken rather than made again
-  (「Mail servers」). The person the key names is then written their owner (「Who reaches what」). What the store already kept for each account's address —
-  labels, rules, settings, spam senders, the watcher's mark, the known addresses and the event window
-  — stays that account's, so nothing it had is lost. The import is recorded, and from then on the file
-  is not read again.
-- **The file's lines** are the service's own syntax: `owner <account id>` once, the account service's id of the
-  person whose accounts the file holds; `imap <host> <port> <tls name>` and
-  `smtp <host> <port> <tls name>`, `-` as the TLS name for a plain connection, then
-  `account <address> <login> <password>`, one per account; blank lines and `#` lines are passed over. A server
-  line's security is `none` where its TLS name is `-`, else `tls` for POP3, for IMAP on 993 and for submission
-  on 465, and `starttls` on any other port; an account line's account is named by its address's local part,
-  which is unique within the file.
-  A file that does not read is said in the log naming its line and never repeating it, since the line
-  may hold a password, and nothing is imported.
-- **No setting names the owner.** The imported accounts stay filed under the key the file named, and pass to
-  another person only as any account does. With no key file, or a file naming no owner, the import waits, said
-  in the log.
 
 ## Mail servers
 
@@ -974,7 +950,7 @@ flowchart TD
 What the mail server's operator does by hand, in this order:
 
 1. Write the key file the deployment's `secrets.key_file` names — 32 random bytes as base64, readable
-   by the service's user alone — and, where an accounts file is imported, name its person on its `owner` line.
+   by the service's user alone.
    Keep the key file beside the store's backups: a store without its key opens no account.
 2. Name the account service in `account_service`, so who reaches what is answered and the platform's and the
    organisations' servers stand, and,

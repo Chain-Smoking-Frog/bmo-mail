@@ -63,9 +63,8 @@ flowchart TD
 - **Where the delegation chain judges a mail server's link,** the chain answers whether the person writes it.
 - **Where the settings name no account service,** every route that reads or changes an account or a server is
   refused 503 `not-ready`; where it is named and does not answer, 502 `upstream-failed`.
-- **No setting names a person.** The accounts imported from the accounts file are filed under the owner the file
-  itself names (`docs/mail.md`, 「The accounts file, imported once」), and the harness plugin acts for the key it is
-  started with (「The harness plugin」); either is an owner key like any other, and no route turns on it.
+- **No setting names a person.** The harness plugin acts for the key it is started with (「The harness plugin」),
+  an owner key like any other, and no route turns on it.
 - **The account service's system sends** go under the console's key and, where that is refused, under the
   credential the setting `system_mail.token` names, which reaches the system mail's routes and nothing else
   (「System mail」); the service's token reaches them as well.
@@ -562,7 +561,7 @@ else, already holds the baseline's schema: the record is rewritten to name the b
 transaction, and no table and no row is touched. A store whose record names only part of them is refused, with
 the version it stopped at; it is brought to the last release before 1.0.0 by that release first. Every row of the
 tables under an account is that account's by its id, written as text in `account`; a sender logo is a
-domain's, an event is its account's, and an import is the service's. A statement that meets another's lock on the
+domain's and an event is its account's. A statement that meets another's lock on the
 file waits until the lock is let go, and one that finds every connection to the file in use waits for one to come
 back; neither wait gives up.
 
@@ -570,7 +569,7 @@ back; neither wait gives up.
 |---|---|---|
 | `servers` | `id` (its own), `holder` (`owner:` and the owner key for a person's own, else the chain's link, `platform` or `unit:<id>`), `protocol`, `name`, `host`, `port`, `security`, `tls_name` (null for the host), `auth`, `created_at`, `related_to` (the owner key last written the own server's owner, null before) | the mail servers (`docs/mail.md`, 「Mail servers」) |
 | `accounts` | `id` (its own), `owner`, `name`, `kind`, `address`, `position`, `settings` (JSON: the login), `incoming_server` and `outgoing_server` (the servers' ids, null for a kind that names none), `secret` (the sealed secrets), `created_at`, `related_to` (the owner key last written its owner, null before); unique `owner`, `name` | the accounts (`docs/mail.md`, 「Accounts and credentials」) |
-| `imports` | `source` (key), `owner`, `count`, `at` | the record that the accounts file was imported, and the owner key its file named |
+| `imports` | `source` (key), `owner`, `count`, `at` | rows nothing reads |
 | `labels` | `account`, `id`, `name`, `color`, `position`, `created_at`; key `account`, `id` | the account's labels |
 | `rules` | `id` (its own), `account`, `position`, `enabled`, `match`, `conditions` and `actions` (JSON), `created_at`; indexed by `account`, `position` | the filter rules |
 | `settings` | `account` (key), `signature`, `receipt_default`, `show_images`, `undo_send_ms` | the account's settings |
@@ -806,8 +805,6 @@ tool」 names.
   mail's secret address is read under at its send, a unit's own space standing under it in `units/` (「System
   mail」).
 - **The key file** the setting `secrets.key_file` names, read once at start.
-- **The accounts file** the setting `accounts.file` names, read once at start until it has been imported, and
-  never after (`docs/mail.md`, 「The accounts file, imported once」).
 - **DNS and the open web** for sender logos: a domain's BIMI record, and an HTTPS address on the open web,
   never one of this machine's own networks (`docs/mail.md`, 「Sender avatars」).
 - **The staging folder** the setting `staging.dir` names, where a file posted to a draft waits until the draft
@@ -828,7 +825,6 @@ the settings folder.
 | `server` | `listen` | where the service answers, as `host:port`, a loopback address | `127.0.0.1:3330` |
 | `server` | `token` | the service's bearer token, taken beside each unit's own key | none |
 | `store` | `path` | the SQLite file of 「The store」 | `mail.db` |
-| `accounts` | `file` | the accounts file imported once (`docs/mail.md`, 「The accounts file, imported once」) | none: nothing is imported |
 | `secrets` | `key_file` | the key file account secrets are sealed with: 32 random bytes as base64 on one line | none: no account is kept |
 | `staging` | `dir` | the folder posted files wait in | `mail-staging` |
 | `pop3` | `poll_ms` | how often, in milliseconds, a POP3 account's watcher opens a session to look for new mail (`docs/mail.md`, 「A POP3 account」) | `60000` |

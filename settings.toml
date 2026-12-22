@@ -15,11 +15,6 @@ data_root = ""
 # The SQLite file the labels, rules, settings, marks, known addresses and sender logos stand in.
 path = "mail.db"
 
-[accounts]
-# The accounts file imported once into the store (docs/mail.md, 「The accounts file, imported once」) has no
-# default: an instance run from source imports nothing.
-file = ""
-
 [secrets]
 # The key file an account's secrets are sealed with: 32 random bytes as base64 on one line. It has no default:
 # an instance run from source keeps no account until its local settings name one, and a deployment names the

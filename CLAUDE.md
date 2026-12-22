@@ -42,13 +42,10 @@ structure (archive document #301, 「원칙」).
   file but its own.
 - **Who reaches an account or a server is the account service's relations alone** (`docs/mail.md`, 「Who
   reaches what」): organisation, person and ownership. No role, key or setting is a rule of its own here.
-- **The accounts file is a secret.** Nothing read from it but an account's address reaches a log line or an
-  answer (`docs/mail.md`, 「Accounts and credentials」).
 - **No lookup table standing in for polymorphism.** A value that differs per kind of view, action or event
   belongs to that kind.
 - **No hand-written parser for a general format.** TOML, JSON, MIME, IMAP responses, HTML, DNS records,
-  HTTP headers and command lines are read by a maintained library. The accounts file's line syntax is this
-  service's own and is read here.
+  HTTP headers and command lines are read by a maintained library.
 
 ## Language
 
@@ -62,8 +59,8 @@ structure (archive document #301, 「원칙」).
   language's words (`docs/api.md`, 「Refusals」). The screen's words stand in the bundle's own language pack,
   one key for every code (`docs/api.md`, 「The console plugin bundle」).
 - No personal data: no user names, home directories, machine names, internal addresses, mail addresses or
-  names of any agent (`PERSONAL-DATA.md`). What the service needs at runtime comes from its settings and the
-  accounts file, never from the code.
+  names of any agent (`PERSONAL-DATA.md`). What the service needs at runtime comes from its settings, never
+  from the code.
 
 ## Layout
 

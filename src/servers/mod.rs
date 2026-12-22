@@ -96,17 +96,6 @@ impl Protocol {
       Direction::Outgoing => Security::Starttls,
     }
   }
-
-  /// The security a server of the protocol was read as before servers were records, as the accounts file still
-  /// writes it: a certificate name of `-` is plain; else IMAP on 993 and submission on 465 speak TLS from the
-  /// first byte, POP3 always does, and every other port is upgraded.
-  pub fn security_as_written(self, port: u16, plain: bool) -> Security {
-    match (self, port) {
-      _ if plain => Security::None,
-      (Self::Pop3, _) | (Self::Imap, 993) | (Self::Smtp, 465) => Security::Tls,
-      _ => Security::Starttls,
-    }
-  }
 }
 
 impl Security {
@@ -325,32 +314,6 @@ pub async fn keep(
     .fetch_one(&mut *connection)
     .await?,
   )
-}
-
-/// The server of a holder whose settings are these, kept where the holder holds none: one record for every set
-/// of identical settings, as the accounts file's import takes them.
-pub async fn kept_or_keep(
-  connection: &mut SqliteConnection,
-  holder: &str,
-  draft: &ServerDraft,
-) -> Result<i64, MailFault> {
-  let found: Option<i64> = sqlx::query_scalar(
-    "SELECT MIN(id) FROM servers WHERE holder = ? AND protocol = ? AND host = ? AND port = ? AND security = ?
-     AND tls_name IS ?",
-  )
-  .bind(holder)
-  .bind(draft.protocol.as_str())
-  .bind(&draft.host)
-  .bind(i64::from(draft.port))
-  .bind(draft.security.as_str())
-  .bind(&draft.tls_name)
-  .fetch_one(&mut *connection)
-  .await?;
-
-  match found {
-    Some(id) => Ok(id),
-    None => keep(connection, holder, draft).await,
-  }
 }
 
 /// The ids of the servers a holder holds, in the order they were kept.
