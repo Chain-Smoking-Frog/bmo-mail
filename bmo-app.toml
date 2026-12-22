@@ -54,9 +54,7 @@ encoding = "base64"
 
 # The store and the staging folder stand under the data root; mailboxes are added on the console, and no setting names a person. The hosted tool's upstreams are
 # named by their tokens outright; the node service and the page-token service stay unnamed, so a
-# person's sent Outlook mail is not read. (The machine
-# has since gained node, page-token, ms-teams and system-mail values by hand, and moved tokens to
-# files; that drift is in the migration report, not chosen away here.)
+# person's sent Outlook mail is not read.
 [[settings]]
 file = "env/mail.toml"
 text = """

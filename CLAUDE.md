@@ -55,7 +55,7 @@ structure (archive document #301, 「원칙」).
 - **Hangul the code inherently handles** is written plainly, never as an escape or a character code, and
   each code file's count of lines holding it stands in `korean-ledger.json`; the wording files and the language
   pack are no code files and stand outside it. No other Korean stands in code or tests.
-- What the service answers is an English sentence for a log and a snake_case code a screen shows in its own
+- What the service answers is an English sentence for a log and a kebab-case code a screen shows in its own
   language's words (`docs/api.md`, 「Refusals」). The screen's words stand in the bundle's own language pack,
   one key for every code (`docs/api.md`, 「The console plugin bundle」).
 - No personal data: no user names, home directories, machine names, internal addresses, mail addresses or
@@ -68,9 +68,8 @@ structure (archive document #301, 「원칙」).
   named after its parent.
 - The console plugin bundle stands in `client/`, a project of its own.
 - Tests live in `tests/`, one test target, `tests/main.rs`, each file of tests a module of it (bmo-chat's
-  `docs/conventions.md`, 「Rust builds」); no test module stands in `src/`. The repository carries the
-  behaviour tests standing so far there (README.md); the testbed's `personal-data` check holds the
-  personal-data rule.
+  `docs/conventions.md`, 「Rust builds」); no test module stands in `src/`. The screen's browser tests stand in
+  `client/tests/`; the testbed's `personal-data` check holds the personal-data rule.
 
 ## The stages of a change
 

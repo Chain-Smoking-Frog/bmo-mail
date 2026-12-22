@@ -936,11 +936,7 @@ flowchart TD
 
 ## A stand-in mail server
 
-- **No development instance and no test touches real mailboxes.** The old checks ran against a
-  stand-in: a throwaway Dovecot container of the 2.3 line, declared as the real server declares its
-  folders, with example accounts on the reserved `standin.example` domain, and an SMTP stand-in that
-  hands mail for those addresses to the container and relays nothing anywhere.
-- **The Dovecot stand-in is deferred** (`docs/inventory.md`). The suite carries stand-ins of its own,
+- **No development instance and no test touches real mailboxes.** The suite carries stand-ins of its own,
   each a server on this machine for its test alone: an IMAP stand-in for the watcher over a dropped
   connection, and a POP3 and a submission stand-in for a POP3 account. A development instance runs with
   no account, or with accounts added for a mail server set up for it.
