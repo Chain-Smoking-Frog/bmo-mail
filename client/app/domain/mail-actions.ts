@@ -12,7 +12,7 @@ import type { MailConversation, MailFolder, MailLabel, MailMessage } from "../..
 import type { Ref } from "vue";
 
 // What the mail screen's actions stand on.
-export interface MailActionsScreen {
+interface MailActionsScreen {
   api: Ref<MailApi>;
   conversations: Ref<MailConversation[] | null>;
   folders: Ref<MailFolder[]>;
