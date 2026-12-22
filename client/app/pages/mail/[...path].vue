@@ -66,13 +66,8 @@
 
           <div v-if="place !== null && place.thread !== null" class="absolute inset-0 z-30 flex min-h-0 flex-col bg-default">
             <MailThread
-              :messages="threadMessages"
-              :labels="labels"
-              :account="place.account"
-              :address="address"
+              v-bind="threadProps"
               :narrow="true"
-              :failure="threadFailure"
-              :show-images="showImages"
               @back="backToList"
               @write="write"
               @receipt="answerReceipt"
@@ -82,13 +77,8 @@
           <UDrawer v-model:open="navDrawer" :title="$t('mail.label.folders')" :ui="FULL_SHEET">
             <template #body>
               <MailNav
-                v-if="accounts !== null && place !== null"
-                :accounts="accounts"
-                :account="place.account"
-                :view="place.view"
-                :folders="folders"
-                :labels="labels"
-                :unread="unreadByAccount"
+                v-if="navProps !== null"
+                v-bind="navProps"
                 :folded="false"
                 :foldable="false"
                 @accounts="navDrawer = false; accountsOpen = true"
@@ -112,7 +102,7 @@
         >
           <template #nav>
             <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-              <ContentSkeleton v-if="accounts === null || place === null" class="p-3" :rows="8" listClass="flex flex-col" :label="$t('mail.status.accounts_loading')">
+              <ContentSkeleton v-if="navProps === null" class="p-3" :rows="8" listClass="flex flex-col" :label="$t('mail.status.accounts_loading')">
                 <div class="flex h-8 items-center gap-2 px-2">
                   <SkeletonBar class="size-5 shrink-0 rounded-sm" />
                   <SkeletonBar class="h-4 w-32" />
@@ -120,12 +110,7 @@
               </ContentSkeleton>
               <MailNav
                 v-else
-                :accounts="accounts"
-                :account="place.account"
-                :view="place.view"
-                :folders="folders"
-                :labels="labels"
-                :unread="unreadByAccount"
+                v-bind="navProps"
                 :folded="navFolded"
                 :foldable="true"
                 :drop-views="dropViews"
@@ -170,13 +155,8 @@
           <template #thread>
             <div class="flex min-h-0 min-w-0 flex-1 flex-col">
               <MailThread
-                :messages="place?.thread == null ? [] : threadMessages"
-                :labels="labels"
-                :account="place?.account ?? ''"
-                :address="address"
+                v-bind="threadProps"
                 :narrow="false"
-                :failure="threadFailure"
-                :show-images="showImages"
                 @back="backToList"
                 @write="write"
                 @receipt="answerReceipt"
@@ -187,32 +167,9 @@
 
         <MailComposer ref="composer" :accounts="accounts ?? []" :narrow="narrow" @sent="onSent" @saved="onDraftSaved" />
 
-        <!-- The settings hold a form, so while it holds changes every way of closing them asks first
-             (bmo-ui's docs/components.md, "Forms"). The drawer and the modal are left to dismiss
-             themselves and every leave reaches the guard through their open state alone, so the open
-             state is never bound both ways: an outside focus they hold off on their own, such as a
-             select handing the focus back to its control, is no request to leave and asks nothing. -->
-        <UDrawer v-if="narrow" :open="settingsOpen" :title="$t('mail.action.settings')" :ui="FULL_SHEET" @update:open="onSettingsOpen">
-          <template #body>
-            <MailSettingsBody v-model:dirty="settingsDirty" :api="api" :labels="labels" :folders="folders" :moves="movesMail" @labels="refreshAll" @settings="loadSettings" />
-          </template>
-        </UDrawer>
-        <UModal
-          v-else
-          :open="settingsOpen"
-          :title="$t('mail.action.settings')"
-          :description="address"
-          :ui="{ content: 'sm:max-w-3xl h-[85dvh] flex flex-col', body: 'flex min-h-0 flex-1 flex-col p-0 sm:p-0' }"
-          @update:open="onSettingsOpen"
-        >
-          <template #close="{ ui }">
-            <!-- Pressed, it reaches the guard through the modal's own close alone, so it asks only once. -->
-            <ShellClose :class="ui.close()" />
-          </template>
-          <template #body>
-            <MailSettingsBody v-model:dirty="settingsDirty" :api="api" :labels="labels" :folders="folders" :moves="movesMail" @labels="refreshAll" @settings="loadSettings" />
-          </template>
-        </UModal>
+        <MailSheet v-model:open="settingsOpen" :narrow="narrow" :title="$t('mail.action.settings')" :description="address" width="sm:max-w-3xl" :dirty="settingsDirty">
+          <MailSettingsBody v-model:dirty="settingsDirty" :api="api" :labels="labels" :folders="folders" :moves="movesMail" @labels="refreshAll" @settings="loadSettings" />
+        </MailSheet>
 
         <UModal v-if="movesMail" v-model:open="spamAsk" :title="$t('mail.action.report_spam')" :ui="{ footer: 'justify-end' }">
           <template #body>
@@ -226,27 +183,10 @@
       </template>
 
       <!-- One's own accounts stand apart from the frame, so the empty state of a screen with no
-           account opens them as well as the nav. The account form there holds what is typed, so
-           while it holds any every way of closing them asks first, wired as the settings are. -->
-      <UDrawer v-if="narrow" :open="accountsOpen" :title="$t('mail.title.accounts')" :ui="FULL_SHEET" @update:open="onAccountsOpen">
-        <template #body>
-          <MailAccounts v-model:dirty="accountsDirty" :accounts="accounts ?? []" @added="onAccountAdded" @removed="onAccountRemoved" />
-        </template>
-      </UDrawer>
-      <UModal
-        v-else
-        :open="accountsOpen"
-        :title="$t('mail.title.accounts')"
-        :ui="{ content: 'sm:max-w-2xl h-[85dvh] flex flex-col', body: 'flex min-h-0 flex-1 flex-col p-0 sm:p-0' }"
-        @update:open="onAccountsOpen"
-      >
-        <template #close="{ ui }">
-          <ShellClose :class="ui.close()" />
-        </template>
-        <template #body>
-          <MailAccounts v-model:dirty="accountsDirty" :accounts="accounts ?? []" @added="onAccountAdded" @removed="onAccountRemoved" />
-        </template>
-      </UModal>
+           account opens them as well as the nav. -->
+      <MailSheet v-model:open="accountsOpen" :narrow="narrow" :title="$t('mail.title.accounts')" width="sm:max-w-2xl" :dirty="accountsDirty">
+        <MailAccounts v-model:dirty="accountsDirty" :accounts="accounts ?? []" @added="onAccountAdded" @removed="onAccountRemoved" />
+      </MailSheet>
     </template>
   </UDashboardPanel>
 </template>
@@ -255,7 +195,6 @@
 import { inject } from "vue";
 
 import { mailFailure } from "../../domain/mail-refusals";
-import { useCloseGuard } from "bmo-ui/app/domain/form-save";
 import { useIsland } from "bmo-ui/app/domain/island";
 import { usePainted } from "bmo-ui/app/domain/loading";
 import { useBackClose } from "bmo-ui/app/domain/layers";
@@ -321,23 +260,8 @@ const navDrawer = ref(false);
 const navFolded = ref(false);
 const accountsOpen = ref(false);
 const accountsDirty = ref(false);
-const accountsGuard = useCloseGuard(accountsOpen, () => accountsDirty.value, t);
-
-// The accounts' drawer or modal asking to stand or to close, as the settings' do.
-function onAccountsOpen(standing: boolean): void {
-  if (standing) accountsOpen.value = true;
-  else void accountsGuard.leave();
-}
 const settingsOpen = ref(false);
 const settingsDirty = ref(false);
-const settingsGuard = useCloseGuard(settingsOpen, () => settingsDirty.value, t);
-
-// The settings' drawer or modal asking to stand or to close: standing is taken at once, closing asks the
-// guard, which asks first while the form holds changes.
-function onSettingsOpen(standing: boolean): void {
-  if (standing) settingsOpen.value = true;
-  else void settingsGuard.leave();
-}
 const spamAsk = ref(false);
 const spamSenders = ref(false);
 const acting = ref(false);
@@ -420,10 +344,26 @@ const listProps = computed(() => ({
   failure: listFailure.value,
 }));
 
+const threadProps = computed(() => ({
+  messages: place.value?.thread == null ? [] : threadMessages.value,
+  labels: labels.value,
+  account: place.value?.account ?? "",
+  address: address.value,
+  failure: threadFailure.value,
+  showImages: showImages.value,
+}));
+
 // Every account's inbox at a glance, read on mount and whenever a folder's counts move.
 const { summary, refresh: refreshSummary } = useMailSummary();
 
 const unreadByAccount = computed<Record<string, boolean>>(() => Object.fromEntries((summary.value?.accounts ?? []).map((one) => [one.name, one.unreadCount > 0])));
+
+// What the mail nav stands on, once the accounts are read.
+const navProps = computed(() =>
+  accounts.value === null || place.value === null
+    ? null
+    : { accounts: accounts.value, account: place.value.account, view: place.value.view, folders: folders.value, labels: labels.value, unread: unreadByAccount.value },
+);
 
 async function loadAccounts(): Promise<void> {
   try {
