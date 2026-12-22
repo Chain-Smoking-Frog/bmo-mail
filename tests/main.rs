@@ -6,7 +6,6 @@ mod baseline;
 mod console;
 mod declared;
 mod drafts;
-mod import;
 mod keys;
 mod mcp;
 mod pop3;
