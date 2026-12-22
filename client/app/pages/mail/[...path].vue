@@ -274,7 +274,10 @@ const sides = useTemplateRef<{ panelsRef: Array<{ collapse: () => void; expand: 
 
 const { segments, place, query, pageNumber, before, unreadOnly, keepCursor, forgetCursors, go, backToList, goToPage, search, onlyUnread } = useMailPlace(accounts, nextBefore);
 const address = computed(() => accounts.value?.find((one) => one.name === place.value?.account)?.address ?? "");
-const api = computed(() => mailApi(place.value?.account ?? ""));
+// Made again only for another account: a settings form reads itself again whenever this changes, and the
+// address changes under an open sheet.
+const openAccount = computed(() => place.value?.account ?? "");
+const api = computed(() => mailApi(openAccount.value));
 // Whether the open account's mailbox moves mail between folders: where it does not, nothing that moves
 // mail is drawn or answered (docs/mail.md, 「The screen」).
 const movesMail = computed(() => accountMoves(accounts.value?.find((one) => one.name === place.value?.account), kinds.value));
