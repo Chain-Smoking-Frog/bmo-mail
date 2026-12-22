@@ -102,14 +102,6 @@ fn random_hex(bytes: usize) -> String {
   random.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Why a send failed, in words for the log and the send's `failure`.
-fn failure(fault: MailFault) -> String {
-  match fault {
-    MailFault::Refused(asked) => asked.error,
-    MailFault::Server(why) => why,
-  }
-}
-
 /// A send of the draft a `Message-ID` names: it waits until `send_at`, and then goes. A draft that is not there,
 /// or has no recipient or no From header, is refused before anything waits.
 pub async fn queue_send(
@@ -175,7 +167,7 @@ pub async fn queue_send(
       };
       let settled = match sent {
         Ok(()) => standing.sends.settle(&id, SendState::Sent, None),
-        Err(fault) => standing.sends.settle(&id, SendState::Failed, Some(failure(fault))),
+        Err(fault) => standing.sends.settle(&id, SendState::Failed, Some(fault.to_string())),
       };
 
       if let Some(send) = settled {

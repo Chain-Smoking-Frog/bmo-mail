@@ -12,16 +12,16 @@ use tokio::sync::watch;
 use crate::accounts::Account;
 use crate::adapters::Mailbox;
 use crate::adapters::servers::{MailAccount, MailEndpoint};
-use crate::announcements::{MESSAGE_CREATED, folder_now, message_now};
+use crate::announcements::folder_now;
 use crate::fault::MailFault;
 use crate::http::Standing;
 use crate::imap::messages::heads;
 use crate::imap::moved_in::{moved_in, moves_settled};
 use crate::imap::session::{Connection, Woke, open};
 use crate::imap::{uid_fetch, uid_search};
-use crate::mail::MailRef;
 use crate::rules::{apply_plan, message_facts, plan_rules, rule_context};
-use crate::watcher::marks::{MailMark, owe, owed, read_mark, settled, write_mark};
+use crate::watcher::marks::{MailMark, owe, read_mark, write_mark};
+use crate::watcher::{log, say_owed, stopped};
 use crate::writing::addresses::record_addresses;
 
 /// The folder a watcher stands on.
@@ -31,11 +31,6 @@ const RETRY_CAP: Duration = Duration::from_secs(60);
 /// How long a watcher stands in `IDLE`, or waits between asking a server that has none, before it asks
 /// again.
 const POLL: Duration = Duration::from_secs(30);
-
-/// Resolves once the word to stop is given, holding nothing of it after.
-async fn stopped(stop: &mut watch::Receiver<bool>) {
-  let _ = stop.wait_for(|stopped| *stopped).await;
-}
 
 /// Where handling starts: the stored mark where it was taken under the folder's present UID validity;
 /// otherwise — a first start, or a folder the server rebuilt — at the newest message, handling nothing
@@ -69,10 +64,6 @@ pub struct Watcher {
 }
 
 impl Watcher {
-  fn log(&self, line: &str) {
-    eprintln!("mail watcher {}: {line}", self.account.address);
-  }
-
   /// The wait before the next try after this many failures in a row, from the first wait the settings name.
   fn retry_wait(&self, failures: u32) -> Duration {
     retry_wait(self.standing.settings.watcher.retry(), failures)
@@ -83,26 +74,8 @@ impl Watcher {
     folder_now(&self.standing, &*self.mailbox, &self.account, INBOX).await;
   }
 
-  /// Says every arrival still owed its event, letting each go once said; one whose message could not be read
-  /// stays owed for the next handling.
   async fn say_owed(&self, validity: &str) -> Result<(), MailFault> {
-    let pool = self.standing.store.pool();
-    let key = &self.account.store_key();
-
-    for uid in owed(pool, key, INBOX, validity).await? {
-      let at = MailRef {
-        folder: INBOX.to_owned(),
-        uid,
-      };
-
-      if message_now(&self.standing, &*self.mailbox, &self.account, MESSAGE_CREATED, &at).await {
-        settled(pool, key, INBOX, validity, uid).await?;
-      } else {
-        self.log(&format!("message {uid} stays owed its arrival event; it is said at the next handling"));
-      }
-    }
-
-    Ok(())
+    say_owed(&self.standing, &*self.mailbox, &self.account, INBOX, validity, "handling").await
   }
 
   /// Takes every message above the mark, oldest first, and says what it found.
@@ -173,7 +146,7 @@ impl Watcher {
   async fn handle(&self, connection: &mut Connection) -> Result<(), MailFault> {
     match self.handle_new(connection).await {
       Err(MailFault::Refused(asked)) => {
-        self.log(&format!("handling new mail failed ({})", asked.error));
+        log(&self.account, &format!("handling new mail failed ({})", asked.error));
         Ok(())
       }
       done => done,
@@ -191,10 +164,13 @@ impl Watcher {
     let idles = connection.session().capabilities().await.map_err(MailFault::server)?.has_str("IDLE");
 
     if *failures > 0 {
-      self.log(&format!(
-        "watching the inbox again after {} dropped connection(s); taking what arrived since",
-        *failures
-      ));
+      log(
+        &self.account,
+        &format!(
+          "watching the inbox again after {} dropped connection(s); taking what arrived since",
+          *failures
+        ),
+      );
     }
 
     *failures = 0;
@@ -229,12 +205,11 @@ impl Watcher {
         () = stopped(&mut stop) => return,
         dropped = self.watch_once(&mut failures) => {
           let why = match dropped {
-            Err(MailFault::Server(why)) => why,
-            Err(MailFault::Refused(asked)) => asked.error,
+            Err(why) => why.to_string(),
             Ok(()) => "the connection ended".to_owned(),
           };
 
-          self.log(&format!(
+          log(&self.account, &format!(
             "could not watch the inbox ({why}); opening the connection again in {} ms",
             self.retry_wait(failures + 1).as_millis()
           ));

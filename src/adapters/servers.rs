@@ -172,11 +172,6 @@ pub fn field(name: &str, kind: FieldKind, required: bool) -> KindField {
 /// A sign-in the servers refused, said in the log with why and answered as `sign-in-failed`, its reason kept
 /// out of the answer.
 pub fn refused_sign_in(address: &str, why: MailFault) -> MailFault {
-  let why = match why {
-    MailFault::Refused(asked) => asked.error,
-    MailFault::Server(why) => why,
-  };
-
   eprintln!("mail: an account of {address} did not sign in: {why}");
 
   MailFault::from(Refused::rule("sign-in-failed", "the account's servers did not take its sign-in"))

@@ -13,8 +13,12 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use crate::accounts::Account;
-use crate::adapters::Watch;
+use crate::adapters::{Mailbox, Watch};
+use crate::announcements::{MESSAGE_CREATED, message_now};
+use crate::fault::MailFault;
 use crate::http::Standing;
+use crate::mail::MailRef;
+use crate::watcher::marks::{owed, settled};
 use crate::writing::staging::sweep_staging;
 
 /// How often the store's accounts are read again, beside the word that one changed.
@@ -23,8 +27,45 @@ const ACCOUNTS_CHECK: Duration = Duration::from_secs(60);
 const STAGING_SWEEP: Duration = Duration::from_secs(60 * 60);
 
 /// Resolves once the word to stop is given, holding nothing of it after.
-async fn stopped(stop: &mut watch::Receiver<bool>) {
+pub async fn stopped(stop: &mut watch::Receiver<bool>) {
   let _ = stop.wait_for(|stopped| *stopped).await;
+}
+
+/// Says a line of an account's watcher in the log.
+pub fn log(account: &Account, line: &str) {
+  eprintln!("mail watcher {}: {line}", account.address);
+}
+
+/// Says every arrival of a folder still owed its event, letting each go once said; one whose message could not
+/// be read stays owed for the `next` of its watcher's turns.
+pub async fn say_owed(
+  standing: &Standing,
+  mailbox: &dyn Mailbox,
+  account: &Account,
+  folder: &str,
+  validity: &str,
+  next: &str,
+) -> Result<(), MailFault> {
+  let pool = standing.store.pool();
+  let key = &account.store_key();
+
+  for uid in owed(pool, key, folder, validity).await? {
+    let at = MailRef {
+      folder: folder.to_owned(),
+      uid,
+    };
+
+    if message_now(standing, mailbox, account, MESSAGE_CREATED, &at).await {
+      settled(pool, key, folder, validity, uid).await?;
+    } else {
+      log(
+        account,
+        &format!("message {uid} stays owed its arrival event; it is said at the next {next}"),
+      );
+    }
+  }
+
+  Ok(())
 }
 
 /// One account's watcher: the account as it was started on, and the word that stops it.
