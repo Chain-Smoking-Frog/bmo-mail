@@ -10,6 +10,7 @@ description = "Reads, writes and watches the accounts a person keeps, behind one
 icon_name = "i-material-symbols-mail-outline"
 categories = ["app"]
 repository = "https://github.com/ahas/bmo-mail"
+category = "communication"
 
 [contributes]
 apps = ["mail"]
