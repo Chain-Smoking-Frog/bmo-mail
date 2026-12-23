@@ -23,6 +23,17 @@ korean_ledger = "korean-ledger.json"
 personal_data_allowed = ["dev@ahas.io"]
 test_setup = ["cd client && bun install --frozen-lockfile"]
 
+# What the service tells the account service it offers (bmo-app-sdk's docs/attach.md); the skeleton states it as
+# the service starts.
+[attach]
+name = { en = "Mail" }
+icon = "i-material-symbols-mail-outline"
+removal = "/owners"
+section = { id = "mail", default = "read" }
+
+[[attach.fills]]
+slot = "web/mail"
+
 [console]
 project = "client"
 install = "bun install --frozen-lockfile"

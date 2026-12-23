@@ -64,6 +64,13 @@ for unit in $UNITS; do
 done
 step "service manager" "systemctl --user daemon-reload"
 
+# The attachment is withdrawn once the units are down, so none states it again. A machine that names no account
+# service passes. The token goes to the request on standard input and never stands in a command line.
+ACCOUNTS="${BMO_DATA_DIR:-$HOME/.local/share/bmo/data}/env/web.env"
+if [ -f "$ACCOUNTS" ]; then
+  step "attachment" "sed -n 's/^WEB_TOKEN=\(.*\)/header = \"Authorization: Bearer \1\"/p' '$ACCOUNTS' | curl -fsS --noproxy '*' -K - -X DELETE \"\$(sed -n 's/^WEB_ADDRESS=//p' '$ACCOUNTS')/attachments/mail\""
+fi
+
 # 2. The registrations: the agency's repository row and this checkout's line in the
 #    machine's register. An unregistered application or a row a job holds is said and passed over.
 step "agency row" "bmo repository remove $NAME"
