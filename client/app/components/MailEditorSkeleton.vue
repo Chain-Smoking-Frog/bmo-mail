@@ -32,9 +32,9 @@
 </template>
 
 <script setup lang="ts">
-import { barGathers, GATHERED_ACTIONS, useBarRoom } from "bmo-ui/app/domain/actionbar";
+import { barGathers, useBarRoom } from "bmo-ui/app/domain/actionbar";
 
-import { editorToolbar } from "../domain/mail-editor";
+import { editorToolbar, GATHERED_ACTIONS } from "../domain/mail-editor";
 
 defineOptions({ inheritAttrs: false });
 

@@ -118,6 +118,9 @@ function marksByReach(groups: EditorToolbarItem[][]): EditorToolbarItem[] {
   return [...inline, ...lists, ...headings, ...align, ...history, ...clearing];
 }
 
+/** How many of the toolbar's marks stand outside its more menu where the row is short of room. */
+export const GATHERED_ACTIONS = 2;
+
 // The toolbar a bar short of room draws: the first `standing` marks by reach as one group, and every
 // other mark, in reach order, for its one more menu.
 export function gatheredToolbar(groups: EditorToolbarItem[][], standing: number): { standing: EditorToolbarItem[][]; folded: EditorToolbarItem[] } {

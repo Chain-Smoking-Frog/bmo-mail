@@ -89,9 +89,9 @@ import { TableKit } from "@tiptap/extension-table";
 import { TextAlign } from "@tiptap/extension-text-align";
 import { Color, TextStyle } from "@tiptap/extension-text-style";
 
-import { barGathers, GATHERED_ACTIONS, useBarRoom } from "bmo-ui/app/domain/actionbar";
+import { barGathers, useBarRoom } from "bmo-ui/app/domain/actionbar";
 
-import { editorToolbar, gatheredToolbar, imageIn, MailImageError, readImageData } from "../domain/mail-editor";
+import { editorToolbar, GATHERED_ACTIONS, gatheredToolbar, imageIn, MailImageError, readImageData } from "../domain/mail-editor";
 
 import type { Editor } from "@tiptap/vue-3";
 import type { DropdownMenuItem, EditorToolbarItem } from "@nuxt/ui";
