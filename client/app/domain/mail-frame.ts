@@ -164,6 +164,9 @@ export function frameDocument(body: string, options: { allowRemote: boolean; ori
     `<meta http-equiv="Content-Security-Policy" content="${policy}">`,
     '<base target="_blank">',
     "<style>",
+    // The console names a scheme for its page, and a frame naming another is given an opaque backdrop of its own
+    // scheme: white under the pale letters of the dark theme. So the frame names the one it is drawn in.
+    `html{color-scheme:${dark ? "dark" : "light"}}`,
     // The frame never cuts its content: what is still too wide once the body has been scaled as far
     // as it goes is reached by scrolling this box, which is the body's own and not the screen's.
     // Downwards it never scrolls, because the frame is made as tall as the body is drawn. A shrunk

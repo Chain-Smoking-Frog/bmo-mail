@@ -515,7 +515,11 @@ submission server, with its drafts kept in the store.
     message is shown light — a white surface with dark text — whichever theme the console is in,
     and a message that set no colour at all is shown on the console's own surface and reads in
     either theme. The white surface fills the message card from edge to edge and holds its own
-    padding inside, so no padding around it cuts the colour into a band.
+    padding inside, so no padding around it cuts the colour into a band. Colours set on the message's
+    own `body` count too: a box around the content carries them.
+  - **The frame names the colour scheme it is drawn in.** A frame whose scheme differs from the page's
+    is given an opaque backdrop by the browser, which would stand white under the dark theme's pale
+    letters.
   - **Every cell that carries its own background carries a text colour with it.** A sender who
     paints a cell and leaves its letters uncoloured would otherwise have them drawn in the colour
     the frame sets for everything else, which pairs with the frame's surface and not with the

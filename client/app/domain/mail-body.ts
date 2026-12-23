@@ -75,6 +75,27 @@ function pairTextColor(element: Element): void {
   }
 }
 
+// What a sender painted on the message's own `body`, carried by a box around its content: the cleaning answers a
+// body's content alone, and the colours set there would go with the element.
+function withBodyPaint(html: string): string {
+  const { head, body } = new DOMParser().parseFromString(html, "text/html");
+  const background = declaredBackground(body);
+  const color = body.getAttribute("text");
+
+  if (background === null && color === null && !declaresColor(body)) {
+    return html;
+  }
+
+  const box = body.ownerDocument.createElement("div");
+
+  box.style.backgroundColor = body.getAttribute("bgcolor") ?? "";
+  box.style.color = color ?? "";
+  box.style.cssText += body.getAttribute("style") ?? "";
+  box.append(...body.childNodes);
+
+  return `${head.innerHTML}${box.outerHTML}`;
+}
+
 function isRemote(value: string): boolean {
   return /^\s*(https?:)?\/\//i.test(value);
 }
@@ -172,7 +193,7 @@ export function cleanMailHtml(html: string, options: CleanOptions): CleanBody {
     pairTextColor(element);
   });
 
-  const cleaned = purify.sanitize(html, {
+  const cleaned = purify.sanitize(withBodyPaint(html), {
     FORBID_TAGS: FORBIDDEN,
     ADD_TAGS: ["style"],
     FORCE_BODY: true,
