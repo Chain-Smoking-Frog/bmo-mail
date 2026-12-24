@@ -1,11 +1,10 @@
 //! Writing a message (`docs/mail.md`, 「Writing」): what a composer opens with — the signature, and for a
 //! reply or a forward the original quoted under it — and the MIME message a draft or a send is built into.
 
-use std::cell::Cell;
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use ego_tree::NodeRef;
-use lol_html::{RewriteStrSettings, element, rewrite_str};
 use mail_builder::MessageBuilder;
 use mail_builder::headers::address::Address;
 use mail_builder::headers::content_type::ContentType;
@@ -21,6 +20,7 @@ use crate::http::Refused;
 use crate::mail::{AttachmentRef, Draft, DraftKind, MailAddress, MailMessage, MailSettings, Picture};
 use crate::members::bare_id;
 use crate::wording::{Wording, fill};
+use crate::writing::lead::{EMPTY_LEAD, holds_markup, text_html, unmarked};
 use crate::writing::pictures::{LeftOut, carry, file_name, picture_named};
 
 /// An attachment's bytes, ready to be written into a message.
@@ -85,16 +85,8 @@ pub fn forward_subject(subject: &str) -> String {
   }
 }
 
-/// Whether a text holds markup: an element of its own once read as HTML.
-fn holds_markup(text: &str) -> bool {
-  let fragment = Html::parse_fragment(text);
-  let root = fragment.root_element();
-
-  root.descendants().any(|node| node.id() != root.id() && node.value().is_element())
-}
-
 /// The signature under a new message. It is written in the mail editor and so is markup; one written as
-/// plain text is taken for text, so it still reads as it was written.
+/// plain text is taken for text, so it still reads as it was written. It holds no place for new text of its own.
 pub fn signature_html(signature: &str) -> String {
   let said = signature.trim();
 
@@ -102,11 +94,7 @@ pub fn signature_html(signature: &str) -> String {
     return String::new();
   }
 
-  let body = if holds_markup(said) {
-    said.to_owned()
-  } else {
-    format!("<p>{}</p>", text_to_html(said))
-  };
+  let body = if holds_markup(said) { unmarked(said) } else { text_html(said) };
 
   format!("<p>-- </p>{body}")
 }
@@ -188,48 +176,7 @@ fn original_body(original: &MailMessage) -> String {
     return text_to_html(original.text.as_deref().unwrap_or(""));
   };
 
-  rewrite_str(
-    html,
-    RewriteStrSettings::default()
-      .with_strict(false)
-      .append_element_content_handler(element!("[data-lead]", |place| {
-        place.remove_attribute("data-lead");
-
-        Ok(())
-      })),
-  )
-  .expect("markup rewritten under no limit and by a handler that never fails")
-}
-
-/// The place a reply's or a forward's new text stands in, above the signature and the original: an empty line
-/// to write on.
-const EMPTY_LEAD: &str = "<div data-lead><p></p></div>";
-
-/// A draft's markup with the new text in its place replaced by `lead` and everything else left as it stands;
-/// `None` where the markup holds no such place. A lead holding no markup is taken for text, one paragraph with
-/// its line breaks kept, and one of markup is closed as a browser reads it, so it never ends the place early.
-pub fn with_lead(html: &str, lead: &str) -> Option<String> {
-  let written = if holds_markup(lead) {
-    Html::parse_fragment(lead).root_element().inner_html()
-  } else {
-    format!("<p>{}</p>", text_to_html(lead))
-  };
-  let found = Cell::new(false);
-  let rewritten = rewrite_str(
-    html,
-    RewriteStrSettings::default()
-      .with_strict(false)
-      .append_element_content_handler(element!("div[data-lead]", |place| {
-        if !found.replace(true) {
-          place.set_inner_content(&written, lol_html::html_content::ContentType::Html);
-        }
-
-        Ok(())
-      })),
-  )
-  .ok()?;
-
-  found.get().then_some(rewritten)
+  unmarked(html)
 }
 
 /// A new message: an empty line to write on, the signature under it, and the `Message-ID` it is saved under
@@ -505,7 +452,13 @@ pub fn build_message(
     Some(id) => bare_id(id),
     None => new_message_id(sender_of(draft)?),
   };
-  let carried = carry(&draft.html, |cid| picture_named(&draft.pictures, cid), None);
+  // The mark of the place for new text is the draft's own, and leaves with no mail.
+  let html = if purpose == Purpose::Draft {
+    Cow::Borrowed(&draft.html)
+  } else {
+    Cow::Owned(unmarked(&draft.html))
+  };
+  let carried = carry(&html, |cid| picture_named(&draft.pictures, cid), None);
   let alternative = MimePart::new(
     "multipart/alternative",
     vec![

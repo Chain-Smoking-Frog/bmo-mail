@@ -12,12 +12,14 @@ use bmo_mail::mail::{
 use bmo_mail::settings::Settings;
 use bmo_mail::wording::Wording;
 use bmo_mail::writing::compose::{
-  Purpose, Quoted, ResolvedAttachment, build_message, forward_draft, new_draft, reply_draft, with_lead,
+  Purpose, Quoted, ResolvedAttachment, build_message, forward_draft, html_to_text, new_draft, reply_draft,
 };
 use bmo_mail::writing::drafts::{PartSource, draft_of, member};
+use bmo_mail::writing::lead::with_lead;
 use bmo_mail::writing::revision::DraftRevision;
 use bmo_mail::writing::submission::outgoing;
 use mail_parser::{MessageParser, MimeHeaders};
+use scraper::{ElementRef, Html, Selector};
 
 use crate::support::{self, scratch};
 
@@ -221,6 +223,68 @@ fn a_lead_replaces_the_new_text_alone_even_where_it_closes_more_than_it_opened()
 }
 
 #[test]
+fn an_address_in_angle_brackets_stays_in_a_lead() {
+  let started = signed_reply("address", "<p>The question</p>");
+  let said = "Write to Someone <Someone@Example.com> or <https://example.com/a?b=c>\nThanks";
+
+  for lead in [said.to_owned(), format!("<p>{said}</p>")] {
+    let written = with_lead(&started, &lead).expect("the reply has a place");
+    let read = html_to_text(&written);
+
+    assert!(read.contains("Someone <Someone@Example.com> or <https://example.com/a?b=c>"), "{read}");
+  }
+
+  for link in ["<https://example.com/?a=1&section=2>", "<https://example.com/?a=1&amp;section=2>"] {
+    let written = with_lead(&started, &format!("<p>{link}</p>")).expect("the reply has a place");
+
+    assert!(html_to_text(&written).starts_with("<https://example.com/?a=1&section=2>"), "{written}");
+  }
+
+  let kept = with_lead(&started, "<p>One<o:p></o:p></p>").expect("the reply has a place");
+
+  assert!(
+    kept.contains("<p>One<o:p></o:p></p>"),
+    "an unknown element that is no address stays one: {kept}"
+  );
+}
+
+#[test]
+fn no_markup_in_a_lead_reaches_past_its_place() {
+  let started = signed_reply("swallow", "<p>The question</p>");
+  let (_, below) = started.split_once("<p></p></div>").expect("the reply opens with an empty place");
+
+  for lead in [
+    "<p>a</p><plaintext>rest",
+    "<p>a</p><script><!--<script>",
+    "<p>a</p></div></div>",
+    "<p>a</p><!-- open",
+    "<p>a</p><textarea>open",
+    "<p>a</p><svg><style>&lt;/style>&lt;/svg>&lt;/div>&lt;/div>",
+  ] {
+    let first = with_lead(&started, lead).expect("the reply has a place");
+    let page = Html::parse_document(&first);
+    let quote = page
+      .select(&Selector::parse("blockquote").expect("a selector"))
+      .next()
+      .unwrap_or_else(|| panic!("{lead} swallowed the quote: {first}"));
+
+    assert!(quote.text().any(|text| text == "The question"), "{first}");
+    assert!(
+      !quote
+        .ancestors()
+        .filter_map(ElementRef::wrap)
+        .any(|one| one.attr("data-lead").is_some()),
+      "{lead} took the quote into the place: {first}"
+    );
+    assert_eq!(
+      with_lead(&first, "Second"),
+      Some(format!("<div data-lead><p>Second</p></div>{below}")),
+      "after {lead}"
+    );
+  }
+}
+
+#[test]
 fn a_place_in_the_original_is_never_taken_for_the_drafts_own() {
   let started = signed_reply("quoted", "<div data-lead=\"\"><p>The question</p></div>");
   let (_, below) = started.split_once("<p></p></div>").expect("the reply opens with an empty place");
@@ -333,4 +397,27 @@ fn a_picture_the_body_spells_out_where_no_src_shows_it_is_listed_by_its_size() {
       (None, "image3.svg".to_owned(), "image/svg+xml".to_owned(), 6),
     ]
   );
+}
+
+#[test]
+fn a_mark_in_a_signature_is_no_place_and_no_mark_leaves_with_a_sent_mail() {
+  let signed = MailSettings {
+    signature: "<div data-lead><p>Sig</p></div>".to_owned(),
+    ..settings()
+  };
+  let mut draft = new_draft("tester@example.com", &signed);
+
+  assert!(draft.html.contains("<p>Sig</p>"), "{}", draft.html);
+  assert_eq!(with_lead(&draft.html, "An answer"), None, "a new message has no place");
+
+  draft.html = "<div data-lead><p>An answer</p></div>".to_owned();
+
+  for (purpose, marked) in [(Purpose::Draft, true), (Purpose::Send, false), (Purpose::SentCopy, false)] {
+    let raw = build_message(&draft, &[], purpose, None, 0).expect("the message is built");
+    let read = MessageParser::default().parse(&raw).expect("the message reads");
+    let html = read.body_html(0).expect("an HTML body");
+
+    assert!(html.contains("<p>An answer</p>"), "{html}");
+    assert_eq!(html.contains("data-lead"), marked, "{purpose:?}: {html}");
+  }
 }

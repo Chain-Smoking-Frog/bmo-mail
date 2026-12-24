@@ -810,9 +810,13 @@ pub struct DraftPatch {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub body: Option<String>,
   /// The new text of a reply or a forward, as HTML or plain text; the signature and the quoted original stay as
-  /// the draft holds them. Never given with `body`.
+  /// the draft holds them. Never given with `body` or `leadText`.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub lead: Option<String>,
+  /// The new text of a reply or a forward as plain text, in place of `lead`: nothing in it is read as markup, and
+  /// its angle brackets, line breaks and spaces read as they were written.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub lead_text: Option<String>,
   /// The attachments to keep, by `partId`.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub attachments: Option<Vec<DraftAttachment>>,

@@ -917,9 +917,14 @@ export interface components {
             body?: string | null;
             /**
              * @description The new text of a reply or a forward, as HTML or plain text; the signature and the quoted original stay as
-             *     the draft holds them. Never given with `body`.
+             *     the draft holds them. Never given with `body` or `leadText`.
              */
             lead?: string | null;
+            /**
+             * @description The new text of a reply or a forward as plain text, in place of `lead`: nothing in it is read as markup, and
+             *     its angle brackets, line breaks and spaces read as they were written.
+             */
+            leadText?: string | null;
             /** @description The attachments to keep, by `partId`. */
             attachments?: components["schemas"]["DraftAttachment"][] | null;
             receiptRequested?: boolean | null;

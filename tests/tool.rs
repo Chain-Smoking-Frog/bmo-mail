@@ -1232,22 +1232,24 @@ async fn a_draft_is_made_and_written_under_the_persons_own_key() {
   assert!(why.contains("names nothing to change"), "{why}");
   assert_eq!(record(&asked).service.len(), 2, "the empty change reached no route");
 
-  answer(
-    &call(
-      &root,
-      "mail_draft_update",
-      "u60",
-      json!({ "accountName": "box", "draftId": "d1", "lead": "the new text alone" }),
-    ),
-    morning(),
-  )
-  .await;
+  for (nth, field) in [(2, "lead"), (3, "leadText")] {
+    answer(
+      &call(
+        &root,
+        "mail_draft_update",
+        "u60",
+        json!({ "accountName": "box", "draftId": "d1", field: "the new text alone" }),
+      ),
+      morning(),
+    )
+    .await;
 
-  assert_eq!(
-    sent_body(&asked, 2),
-    json!({ "lead": "the new text alone" }),
-    "a lead is a change of its own and reaches the route as it was given"
-  );
+    assert_eq!(
+      sent_body(&asked, nth),
+      json!({ field: "the new text alone" }),
+      "{field} is a change of its own and reaches the route as it was given"
+    );
+  }
 }
 
 #[tokio::test]

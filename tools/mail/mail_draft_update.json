@@ -62,7 +62,15 @@
       "default": null
     },
     "lead": {
-      "description": "The new text of a reply or a forward, as HTML or plain text, in place of `body`: the signature and the\nquoted original stay as the draft holds them. Never given with `body`.",
+      "description": "The new text of a reply or a forward, as HTML or plain text, in place of `body`: the signature and the\nquoted original stay as the draft holds them. Never given with `body` or `leadText`.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "leadText": {
+      "description": "The new text of a reply or a forward as plain text, in place of `lead`: nothing in it is read as markup, and\nits angle brackets, line breaks and spaces read as they were written.",
       "type": [
         "string",
         "null"

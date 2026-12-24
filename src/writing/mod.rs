@@ -4,6 +4,7 @@
 pub mod addresses;
 pub mod compose;
 pub mod drafts;
+pub mod lead;
 pub mod pictures;
 pub mod receipts;
 pub mod revision;

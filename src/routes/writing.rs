@@ -20,8 +20,9 @@ use crate::wire::{
   NewSend, Page, Receipt, Send,
 };
 use crate::writing::addresses::suggest_addresses;
-use crate::writing::compose::{Quoted, forward_draft, new_draft, reply_draft, with_lead};
+use crate::writing::compose::{Quoted, forward_draft, new_draft, reply_draft};
 use crate::writing::drafts::member;
+use crate::writing::lead::{with_lead, with_lead_text};
 use crate::writing::pictures::{carry, named};
 use crate::writing::revision::DraftRevision;
 use crate::writing::send::{SEND_CHANGED, forget_later, queue_send};
@@ -253,8 +254,12 @@ impl Route for ChangeDraft {
     let id = call.key("draftId").await?;
     let patch: DraftPatch = call.body().await?;
 
-    if patch.body.is_some() && patch.lead.is_some() {
-      return Err(Refused::bad_request("a change writes the whole body or the lead alone, not both"));
+    let writes = [&patch.body, &patch.lead, &patch.lead_text];
+
+    if writes.iter().filter(|given| given.is_some()).count() > 1 {
+      return Err(Refused::bad_request(
+        "a change writes one of body, lead and leadText, never two of them",
+      ));
     }
 
     with_account(&mut call, |mail| async move {
@@ -280,8 +285,14 @@ impl Route for ChangeDraft {
         draft.html = body;
       }
 
-      if let Some(lead) = &patch.lead {
-        draft.html = with_lead(&draft.html, lead).ok_or_else(|| {
+      let led = match (&patch.lead, &patch.lead_text) {
+        (Some(lead), _) => Some(with_lead(&draft.html, lead)),
+        (None, Some(text)) => Some(with_lead_text(&draft.html, text)),
+        (None, None) => None,
+      };
+
+      if let Some(led) = led {
+        draft.html = led.ok_or_else(|| {
           Refused::rule(
             "no-lead-place",
             "the draft holds no place for a lead: it is a new message, or its body was written without one; write \

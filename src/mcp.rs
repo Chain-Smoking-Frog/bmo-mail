@@ -253,9 +253,13 @@ struct DraftUpdateInput {
   #[serde(default)]
   body: Option<String>,
   /// The new text of a reply or a forward, as HTML or plain text, in place of `body`: the signature and the
-  /// quoted original stay as the draft holds them. Never given with `body`.
+  /// quoted original stay as the draft holds them. Never given with `body` or `leadText`.
   #[serde(default)]
   lead: Option<String>,
+  /// The new text of a reply or a forward as plain text, in place of `lead`: nothing in it is read as markup, and
+  /// its angle brackets, line breaks and spaces read as they were written.
+  #[serde(default)]
+  lead_text: Option<String>,
   /// The attachments to keep, by `partId`.
   #[serde(default)]
   attachments: Option<Vec<DraftAttachment>>,
@@ -429,6 +433,7 @@ pub fn tools() -> Vec<MailTool> {
           subject: asked.subject,
           body: asked.body,
           lead: asked.lead,
+          lead_text: asked.lead_text,
           attachments: asked.attachments,
           receipt_requested: asked.receipt_requested,
         };

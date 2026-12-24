@@ -144,9 +144,13 @@ struct DraftChangeAsk {
   #[serde(default)]
   body: Option<String>,
   /// The new text of a reply or a forward, as HTML or plain text, in place of `body`: the signature and the
-  /// quoted original stay as the draft holds them. Never given with `body`.
+  /// quoted original stay as the draft holds them. Never given with `body` or `leadText`.
   #[serde(default)]
   lead: Option<String>,
+  /// The new text of a reply or a forward as plain text, in place of `lead`: nothing in it is read as markup, and
+  /// its angle brackets, line breaks and spaces read as they were written.
+  #[serde(default)]
+  lead_text: Option<String>,
   /// The attachments to keep, each by its `partId`; the others are taken off the draft. Left out, every
   /// attachment stays.
   #[serde(default)]
@@ -165,6 +169,7 @@ impl DraftChangeAsk {
       && self.subject.is_none()
       && self.body.is_none()
       && self.lead.is_none()
+      && self.lead_text.is_none()
       && self.attachments.is_none()
       && self.receipt_requested.is_none()
   }
@@ -319,7 +324,7 @@ impl Entry for ChangeDraft {
     if ask.names_nothing() {
       return Err(
         "the change names nothing to change: give at least one of to, cc, bcc, subject, body, lead, \
-         attachments and receiptRequested"
+         leadText, attachments and receiptRequested"
           .to_owned(),
       );
     }
@@ -331,6 +336,7 @@ impl Entry for ChangeDraft {
       subject: ask.subject,
       body: ask.body,
       lead: ask.lead,
+      lead_text: ask.lead_text,
       attachments: ask.attachments.map(kept),
       receipt_requested: ask.receipt_requested,
     };

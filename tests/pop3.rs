@@ -25,6 +25,7 @@ use bmo_mail::wire::{
   RuleMatching, Security, Send, SendState,
 };
 use bmo_mail::wording::Wording;
+use bmo_mail::writing::compose::html_to_text;
 use bmo_mail::writing::revision::DraftRevision;
 use mail_parser::{MessageParser, MimeHeaders};
 use serde_json::{Value, json};
@@ -965,6 +966,22 @@ async fn a_reply_takes_its_new_text_alone_and_a_draft_with_no_place_for_it_is_re
   assert!(at("Second answer") < at("The signature"), "{body}");
   assert!(at("The signature") < at("hello there"), "{body}");
 
+  let plain = |text: &str| DraftPatch {
+    lead_text: Some(text.to_owned()),
+    ..DraftPatch::default()
+  };
+  let said = "Use <b> here\n  <someone@example.com>";
+
+  client
+    .change_draft("box", &reply.id, &plain(said))
+    .await
+    .expect("the reply takes plain text");
+
+  let body = client.draft("box", &reply.id).await.expect("the reply reads").body;
+
+  assert!(html_to_text(&body).starts_with(said), "{body}");
+  assert!(body.contains("The signature") && body.contains("hello there"), "{body}");
+
   let new = client
     .create_draft("box", &NewDraft::default())
     .await
@@ -982,16 +999,33 @@ async fn a_reply_takes_its_new_text_alone_and_a_draft_with_no_place_for_it_is_re
     refused(client.change_draft("box", &new.id, &lead("An answer")).await),
     (422, "no-lead-place".to_owned())
   );
-
-  let both = DraftPatch {
-    body: Some("<p>A whole body</p>".to_owned()),
-    ..lead("An answer")
-  };
-
   assert_eq!(
-    refused(client.change_draft("box", &reply.id, &both).await),
-    (400, "bad-request".to_owned())
+    refused(client.change_draft("box", &new.id, &plain("An answer")).await),
+    (422, "no-lead-place".to_owned())
   );
+
+  let whole = Some("<p>A whole body</p>".to_owned());
+
+  for two in [
+    DraftPatch {
+      body: whole.clone(),
+      ..lead("An answer")
+    },
+    DraftPatch {
+      body: whole,
+      ..plain("An answer")
+    },
+    DraftPatch {
+      lead: Some("An answer".to_owned()),
+      ..plain("An answer")
+    },
+  ] {
+    assert_eq!(
+      refused(client.change_draft("box", &reply.id, &two).await),
+      (400, "bad-request".to_owned())
+    );
+  }
+
   assert_eq!(
     client.draft("box", &reply.id).await.expect("the reply reads").body,
     body,
