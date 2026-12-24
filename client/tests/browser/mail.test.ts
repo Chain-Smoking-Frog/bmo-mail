@@ -551,14 +551,13 @@ test("a draft changed elsewhere is not sent as it was, and the changed one opene
   });
 }, drivingBound(2));
 
-// The draft changed by another client, noticed as Send is pressed, and that client's draft opened: its subject on the
-// screen is the last of it to wait for.
+// The draft changed by another client, noticed as Send is pressed, and that client's draft opened and open to writing.
 async function openWhatChanged(page: Page, state: StandIn, subject: string): Promise<void> {
   changeElsewhere(state);
   state.drafts[0]!.subject = subject;
   await sendButton(page).click();
   await page.getByRole("button", { name: words.mail.action.open_changed, exact: true }).click();
-  await page.waitForFunction(([label, value]) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)?.value === value, [words.mail.label.subject, subject] as const, { polling: 20 });
+  await page.waitForFunction(([label, value]) => document.querySelector("[inert] .ProseMirror") === null && document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)?.value === value, [words.mail.label.subject, subject] as const, { polling: 20 });
 }
 
 test("text written the moment a draft is on the screen is saved once and goes with the mail, however late it is sent", async () => {
@@ -615,9 +614,14 @@ test("whatever is changed the moment a changed draft is opened is saved, and clo
       { make: () => subject.fill("A subject of my own"), kept: (draft) => draft.subject === "A subject of my own" },
       {
         make: async () => {
+          // No tooltip is left for Esc to close in the list's place.
+          await page.mouse.move(0, 0);
           await control(page, words.mail.label.to).focus();
           await page.keyboard.type("ann@example.com,");
+          await page.locator("[data-address-chip]").nth(1).waitFor();
+          await page.locator('[role="tooltip"]').first().waitFor({ state: "detached" });
           await page.keyboard.press("Escape");
+          await openList(page).waitFor({ state: "detached" });
         },
         kept: (draft) => draft.to.length === 2,
       },
@@ -715,7 +719,12 @@ test("a phone's drawer dragged shut comes back where a change elsewhere keeps th
 test("nothing is written while the mail goes, the composer closes or the draft is read again, and the writing goes on after", async () => {
   const state = standIn();
   let end = (_: boolean) => {};
-  const hold = () => new Promise<boolean>((resolve) => (end = resolve));
+  let reached = false;
+  const hold = () => {
+    reached = true;
+
+    return new Promise<boolean>((resolve) => (end = resolve));
+  };
 
   state.moves = true;
   state.starting = replying(QUOTED.contentId!, [QUOTED], []);
@@ -727,6 +736,8 @@ test("nothing is written while the mail goes, the composer closes or the draft i
     const typeWhileHeld = async () => {
       const address = page.url();
 
+      await saved(() => reached);
+      reached = false;
       await page.locator("[inert] .ProseMirror").waitFor();
       await page.keyboard.type("r#jx");
       expect(page.url()).toBe(address);

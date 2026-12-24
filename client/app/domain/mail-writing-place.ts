@@ -8,9 +8,11 @@ const EDITOR = ".ProseMirror";
 const FIELDS = `${EDITOR}, input[aria-label], button[aria-haspopup=listbox][aria-label]`;
 // The form's empty element that holds the focus meanwhile, and that a question asked meanwhile gives it back to.
 const HOLD = "[data-focus-hold]";
+// What the form stands in, its header's buttons beside it: the docked panel, the large modal or a phone's drawer.
+const COMPOSER = "section, [role=dialog]";
 const ELSEWHERE = "input, textarea, select, [contenteditable=true]";
 
-// While `busy`, no key pressed where the focus was reaches the page behind as a shortcut, Esc alone let through, which
+// While `busy`, no key pressed in the composer reaches the page behind as a shortcut, Esc alone let through, which
 // closes. Once it ends with the composer still `open`, the focus goes back to the field last written in, or to what
 // held it where none was, unless the person has gone to write somewhere else.
 export function useWritingPlace(form: Readonly<Ref<{ $el: HTMLElement } | null>>, busy: Ref<boolean>, open: Ref<boolean>) {
@@ -18,6 +20,7 @@ export function useWritingPlace(form: Readonly<Ref<{ $el: HTMLElement } | null>>
   let pressed: HTMLElement | null = null;
 
   const root = () => form.value?.$el;
+  const inComposer = (element: Element | null) => (root()?.closest(COMPOSER) ?? root())?.contains(element) === true;
 
   function giveBack(): void {
     const drawn = root();
@@ -52,7 +55,7 @@ export function useWritingPlace(form: Readonly<Ref<{ $el: HTMLElement } | null>>
   function onKey(event: KeyboardEvent): void {
     const target = event.target as Element;
 
-    if (event.key !== "Escape" && (target === document.body || root()?.contains(target) === true)) event.stopPropagation();
+    if (event.key !== "Escape" && (target === document.body || inComposer(target))) event.stopPropagation();
   }
 
   // Before the form is drawn as one nothing can be written in, which would drop the focus.
@@ -66,9 +69,9 @@ export function useWritingPlace(form: Readonly<Ref<{ $el: HTMLElement } | null>>
       drawing.disconnect();
       window.addEventListener("keydown", onKey, true);
 
-      if (root()?.contains(focused) === true) {
+      if (inComposer(focused)) {
         pressed = focused as HTMLElement;
-        root()!.querySelector<HTMLElement>(HOLD)!.focus({ preventScroll: true });
+        root()?.querySelector<HTMLElement>(HOLD)?.focus({ preventScroll: true });
       }
     },
     { flush: "sync" },
@@ -82,7 +85,7 @@ export function useWritingPlace(form: Readonly<Ref<{ $el: HTMLElement } | null>>
       window.removeEventListener("keydown", onKey, true);
 
       const focused = document.activeElement;
-      const writingElsewhere = focused !== null && root()?.contains(focused) !== true && focused.matches(ELSEWHERE);
+      const writingElsewhere = focused !== null && !inComposer(focused) && focused.matches(ELSEWHERE);
 
       if (open.value && !writingElsewhere) giveBack();
     },
