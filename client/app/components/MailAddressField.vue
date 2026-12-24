@@ -149,7 +149,8 @@ function typeInto(field: HTMLInputElement, event: KeyboardEvent): void {
 
 // A key on the field's control. Closed, a letter opens the list with it as the first of the words, and
 // Backspace takes the last chip back out. Open, the sheet the field stands in on a touch screen keeps the
-// focus on the control, so what is typed there goes on into the search.
+// focus on the control, so what is typed there goes on into the search. A letter taken is no shortcut of the page's,
+// which knows only the fields a person types into by their kind.
 function onControlKey(event: KeyboardEvent): void {
   if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
 
@@ -158,6 +159,7 @@ function onControlKey(event: KeyboardEvent): void {
   if (seeding) {
     if (letter) {
       event.preventDefault();
+      event.stopPropagation();
       pending += event.key;
     }
   } else if (open.value) {
@@ -173,6 +175,7 @@ function onControlKey(event: KeyboardEvent): void {
     removeLast();
   } else if (letter) {
     event.preventDefault();
+    event.stopPropagation();
     pending = event.key;
     seeding = true;
     open.value = true;
