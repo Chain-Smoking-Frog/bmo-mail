@@ -14,15 +14,17 @@
   <UEditor
     ref="board"
     v-slot="{ editor, handlers }"
-    v-model="model"
+    :model-value="model"
     content-type="html"
     :placeholder="props.placeholder"
     :extensions="extensions"
     :image="IMAGE"
     :editor-props="editorProps"
+    :on-transaction="onTransaction"
     :class="props.class"
     :ui="{ base: props.compact ? 'min-h-32 px-3 py-2' : 'min-h-48 px-3 py-2' }"
     @focus="emit('focused')"
+    @update:model-value="take"
   >
     <ToolBar ref="bar" :label="$t('mail.label.format')" class="sticky top-0 z-10 bg-default">
       <UEditorToolbar :editor="editor" :items="gathered ? GATHERED.standing : TOOLBAR" class="px-1" />
@@ -94,6 +96,7 @@ import { barGathers, useBarRoom } from "bmo-ui/app/domain/actionbar";
 import { editorToolbar, GATHERED_ACTIONS, gatheredToolbar, imageIn, MailImageError, readImageData } from "../domain/mail-editor";
 import { LeadPlace } from "../domain/mail-lead";
 
+import type { Transaction } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/vue-3";
 import type { DropdownMenuItem, EditorToolbarItem } from "@nuxt/ui";
 
@@ -109,9 +112,27 @@ const props = defineProps<{
 const emit = defineEmits<{
   focused: [];
   failed: [reason: string];
+  // The editor put the markup it was handed into its own form, which is nobody's writing: told just before the model
+  // takes that form.
+  rewritten: [before: string, after: string];
 }>();
 
 const model = defineModel<string>({ required: true });
+// Whether a person changed the document since the model last took it. The editor's own changes are the markup handed to
+// it, which alone says whether it is to be told of, and what its plugins add where nothing else changed.
+let personal = false;
+
+function onTransaction({ transaction }: { transaction: Transaction }): void {
+  if (transaction.docChanged && transaction.getMeta("preventUpdate") === undefined) personal = true;
+}
+
+function take(body: string): void {
+  if (!personal && body !== model.value) emit("rewritten", model.value, body);
+
+  personal = false;
+  model.value = body;
+}
+
 const { t } = useI18n();
 
 // The colours a message's text is written in. A mail is read against backgrounds this console does

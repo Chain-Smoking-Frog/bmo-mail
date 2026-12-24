@@ -326,8 +326,8 @@ function replying(shown: string, pictures: Draft["pictures"], missingPictures: s
   };
 }
 
-// The reply to the first message opened, the page's clock in the test's hand and past the moment the composer takes
-// the editor's own rewrite of the draft as its settling, not as writing; answers the place for the new text.
+// The reply to the first message opened, the page's clock in the test's hand; answers the place for the new text as
+// soon as it is on the screen.
 async function reply(page: Page): Promise<Locator> {
   await page.clock.install();
   await visit(page, "inbox");
@@ -337,7 +337,6 @@ async function reply(page: Page): Promise<Locator> {
   const place = page.locator(".ProseMirror [data-lead] p").first();
 
   await place.waitFor();
-  await page.clock.fastForward(2_000);
 
   return place;
 }
@@ -383,13 +382,12 @@ function changeElsewhere(state: StandIn): void {
   draft.attachments = [{ partId: "2", name: "plan.txt", mediaType: "text/plain", size: 5 }];
 }
 
-// The one draft opened from the drafts folder, as long after as `reply` waits.
+// The one draft opened from the drafts folder.
 async function openDraft(page: Page, state: StandIn): Promise<void> {
   state.messages.push({ ...conversation(state, "m1"), id: "m9", threadId: "thread-m9", folderName: "Drafts", internetMessageId: state.drafts[0]!.id });
   await navRow(page, "drafts").click();
   await rows(page).first().click();
   await sendButton(page).waitFor();
-  await page.clock.fastForward(2_000);
 }
 
 // How many of the saves asked carried a picture as its bytes.
@@ -492,7 +490,6 @@ test("a picture lost after the send is taken back, or while it waits, is asked a
     loseThePicture(state);
     await page.getByRole("button", { name: words.mail.action.cancel_send, exact: true }).click();
     await page.getByText(words.mail.message.pictures_missing.replace("{n}", "1")).waitFor();
-    await page.clock.fastForward(2_000);
     await sendButton(page).click();
     await answerWithout(page, false);
     expect(state.sends.map((one) => one.send.state)).toEqual(["cancelled"]);
@@ -511,7 +508,6 @@ test("a picture lost after the send is taken back, or while it waits, is asked a
     await page.clock.fastForward(63_000);
     await page.getByRole("button", { name: words.mail.action.open_draft, exact: true }).click();
     await sendButton(page).waitFor();
-    await page.clock.fastForward(2_000);
     await sendButton(page).click();
     await answerWithout(page, true);
     await saved(() => state.sends.length === 3);
@@ -537,7 +533,6 @@ test("a draft changed elsewhere is not sent as it was, and the changed one opene
 
     await page.getByRole("button", { name: words.mail.action.open_changed, exact: true }).click();
     await page.getByText("plan.txt").waitFor();
-    await page.clock.fastForward(2_000);
     await sendButton(page).click();
     await saved(() => state.sent.length === 1);
 
@@ -546,6 +541,98 @@ test("a draft changed elsewhere is not sent as it was, and the changed one opene
     expect(state.sent[0]!.attachments.map((one) => one.name)).toEqual(["plan.txt"]);
     expect(state.sent[0]!.missingPictures).toEqual([]);
     expect(state.saves).toEqual([]);
+  });
+}, drivingBound(2));
+
+// The draft changed by another client, noticed as Send is pressed, and that client's draft opened: its subject on the
+// screen is the last of it to wait for.
+async function openWhatChanged(page: Page, state: StandIn, subject: string): Promise<void> {
+  changeElsewhere(state);
+  state.drafts[0]!.subject = subject;
+  await sendButton(page).click();
+  await page.getByRole("button", { name: words.mail.action.open_changed, exact: true }).click();
+  await page.waitForFunction(([label, value]) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)?.value === value, [words.mail.label.subject, subject] as const, { polling: 20 });
+}
+
+test("text written the moment a draft is on the screen is saved once and goes with the mail, however late it is sent", async () => {
+  const opened = standIn();
+  const reopened = standIn();
+
+  for (const state of [opened, reopened]) state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+
+  const writeAndSend = async (page: Page, state: StandIn) => {
+    await page.keyboard.type("At once");
+    await page.clock.fastForward(5_000);
+    await saved(() => state.saves.length === 1);
+    await sendButton(page).click();
+    await saved(() => state.sent.length === 1);
+
+    expect(state.sent[0]!.body).toContain("At once");
+    expect(state.saves.length).toBe(1);
+  };
+
+  await onScreen(opened, WIDE, async (page) => {
+    await (await reply(page)).click();
+    await writeAndSend(page, opened);
+  });
+
+  await onScreen(reopened, WIDE, async (page) => {
+    await reply(page);
+    await openWhatChanged(page, reopened, "Another subject");
+    await page.locator(".ProseMirror").focus();
+    await writeAndSend(page, reopened);
+    expect(reopened.sent[0]!.body).toContain("Written elsewhere");
+  });
+}, 2 * drivingBound(2));
+
+test("whatever is changed the moment a changed draft is opened is saved, and closing at once saves it too", async () => {
+  const state = standIn();
+
+  state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+
+  await onScreen(state, WIDE, async (page) => {
+    const subject = page.getByRole("textbox", { name: words.mail.label.subject, exact: true });
+    const editor = page.locator(".ProseMirror");
+    const changes: Array<{ make: () => Promise<void>; kept: (draft: Draft) => boolean }> = [
+      {
+        make: () =>
+          editor.evaluate((body) => {
+            const data = new DataTransfer();
+
+            data.setData("text/plain", "Pasted");
+            body.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+          }),
+        kept: (draft) => draft.body.includes("Pasted"),
+      },
+      { make: () => page.getByRole("button", { name: words.mail.action.remove_attachment }).click(), kept: (draft) => draft.attachments.length === 0 },
+      { make: () => subject.fill("A subject of my own"), kept: (draft) => draft.subject === "A subject of my own" },
+      {
+        make: async () => {
+          await control(page, words.mail.label.to).focus();
+          await page.keyboard.type("ann@example.com,");
+          await page.keyboard.press("Escape");
+        },
+        kept: (draft) => draft.to.length === 2,
+      },
+    ];
+
+    await reply(page);
+
+    for (const [index, { make, kept }] of changes.entries()) {
+      await openWhatChanged(page, state, `Another subject ${index}`);
+      await make();
+      await page.clock.fastForward(5_000);
+      await saved(() => kept(state.drafts[0]!));
+      expect(state.saves.length).toBe(index + 1);
+      await page.getByText(words.mail.status.draft_saved).waitFor();
+    }
+
+    await openWhatChanged(page, state, "The last subject");
+    await editor.focus();
+    await page.keyboard.type("Before closing");
+    await page.getByRole("button", { name: "common.action.close", exact: true }).last().click();
+    await sendButton(page).waitFor({ state: "detached" });
+    expect(state.drafts[0]!.body).toContain("Before closing");
   });
 }, drivingBound(2));
 
@@ -627,6 +714,10 @@ test("a mail nobody else touched goes at one press, saved only where something w
 
   await onScreen(untouched, WIDE, async (page) => {
     await reply(page);
+    // The large modal draws the editor anew.
+    await page.getByRole("button", { name: words.mail.action.maximize, exact: true }).click();
+    await page.locator('[role="dialog"] .ProseMirror [data-lead]').waitFor();
+    await page.clock.fastForward(5_000);
     await sendButton(page).click();
     await saved(() => untouched.sent.length === 1);
 

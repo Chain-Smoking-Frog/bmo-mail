@@ -15,7 +15,7 @@
       </div>
     </template>
     <template #body>
-      <MailComposeForm v-model="draft" v-bind="formProps" @send="send" @discard="discard" @from="switchFrom" @attach="attach" @failed="failure = $event" @keep="keepWritten" @reopen="openChanged" />
+      <MailComposeForm v-model="draft" v-bind="formProps" @send="send" @discard="discard" @from="switchFrom" @attach="attach" @failed="failure = $event" @rewritten="onRewritten" @keep="keepWritten" @reopen="openChanged" />
     </template>
   </UDrawer>
 
@@ -35,7 +35,7 @@
       </div>
     </template>
     <template #body>
-      <MailComposeForm v-model="draft" v-bind="formProps" @send="send" @discard="discard" @from="switchFrom" @attach="attach" @failed="failure = $event" @keep="keepWritten" @reopen="openChanged" />
+      <MailComposeForm v-model="draft" v-bind="formProps" @send="send" @discard="discard" @from="switchFrom" @attach="attach" @failed="failure = $event" @rewritten="onRewritten" @keep="keepWritten" @reopen="openChanged" />
     </template>
   </UModal>
 
@@ -61,7 +61,7 @@
         <UButton color="neutral" variant="ghost" size="sm" square icon="i-material-symbols-close" :aria-label="$t('common.action.close')" @click="close" />
       </UTooltip>
     </div>
-    <MailComposeForm v-show="!minimized" v-model="draft" v-bind="formProps" @send="send" @discard="discard" @from="switchFrom" @attach="attach" @failed="failure = $event" @keep="keepWritten" @reopen="openChanged" />
+    <MailComposeForm v-show="!minimized" v-model="draft" v-bind="formProps" @send="send" @discard="discard" @from="switchFrom" @attach="attach" @failed="failure = $event" @rewritten="onRewritten" @keep="keepWritten" @reopen="openChanged" />
   </section>
   </Teleport>
 </template>
@@ -123,10 +123,6 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 // Every write of the draft — a save, a file attached — waits for the one before it: each answers the draft
 // as it now stands on the server, and two at once would each save over the other.
 let writing: Promise<unknown> = Promise.resolve();
-// The editor rewrites the HTML it is handed into its own form as it mounts. That rewrite is not
-// writing, so for a moment after opening the draft's form is taken as it settles, not saved.
-let settling: ReturnType<typeof setTimeout> | null = null;
-const SETTLE_MS = 800;
 
 // The account the draft lives in, as the service names it; a draft of an account that no longer stands is
 // refused there as not found.
@@ -292,12 +288,6 @@ watch(
   () => {
     if (timer !== null) clearTimeout(timer);
 
-    if (settling !== null && savedText !== null) {
-      savedText = snapshot(draft.value);
-
-      return;
-    }
-
     if (open.value && changed.value === null && written()) {
       status.value = "";
       timer = setTimeout(() => void save(), SAVE_AFTER_MS);
@@ -306,10 +296,18 @@ watch(
   { deep: true },
 );
 
+// The editor's own form of the body is not writing: a body that stood as it was last saved still does.
+function onRewritten(before: string, after: string): void {
+  if (savedText === null) return;
+
+  const kept = JSON.parse(savedText) as DraftPatch;
+
+  if (kept.body === before) savedText = JSON.stringify({ ...kept, body: after });
+}
+
 // Puts a draft just read on the screen.
 function show(read: Draft): void {
   if (timer !== null) clearTimeout(timer);
-  if (settling !== null) clearTimeout(settling);
 
   seen.value = read;
   changed.value = null;
@@ -317,11 +315,6 @@ function show(read: Draft): void {
   savedText = snapshot(draft.value);
   status.value = "";
   failure.value = "";
-  settling = setTimeout(() => {
-    settling = null;
-
-    if (savedText !== null) savedText = snapshot(draft.value);
-  }, SETTLE_MS);
 }
 
 // Opens the composer on a draft the service holds or starts, read once the one already open is saved, as one
@@ -555,7 +548,6 @@ async function send(): Promise<void> {
 
 onBeforeUnmount(() => {
   if (timer !== null) clearTimeout(timer);
-  if (settling !== null) clearTimeout(settling);
 });
 
 defineExpose({ start });

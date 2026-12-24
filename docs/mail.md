@@ -693,6 +693,9 @@ submission server, with its drafts kept in the store.
   - A draft changed elsewhere is not moved to another account.
   - The read-receipt switch is saved only where the person turned it here, and otherwise takes what each answer of the
     draft holds, since a revision does not stand for it.
+- **What the editor changes itself is not writing.** It puts the markup it is handed into its own form, which the
+  composer tells from a person's change by the change and not by when it came. So a draft nobody touched is not saved,
+  and what is written the moment a draft is on the screen is.
 - **A picture the draft lacks** is counted over the composer's foot, and Send asks whether to go without. Only a yes
   sends, naming those pictures; it holds for that send alone.
 - **Sending** saves what was written since the last save, and nothing where nothing was. The mail waits for a

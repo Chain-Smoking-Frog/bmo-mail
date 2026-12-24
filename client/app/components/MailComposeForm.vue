@@ -35,7 +35,7 @@
     </div>
 
     <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-      <AsyncMailEditor v-model="draft.body" :placeholder="$t('mail.placeholder.body')" class="flex min-h-full flex-col" @focused="foldCopies" @failed="emit('failed', $event)" />
+      <AsyncMailEditor v-model="draft.body" :placeholder="$t('mail.placeholder.body')" class="flex min-h-full flex-col" @focused="foldCopies" @failed="emit('failed', $event)" @rewritten="(before, after) => emit('rewritten', before, after)" />
     </div>
 
     <ul v-if="draft.attachments.length > 0 || props.uploading" class="flex shrink-0 flex-wrap gap-2 border-t border-default px-3 py-2" :aria-label="$t('mail.label.attachment')">
@@ -134,6 +134,8 @@ const emit = defineEmits<{
   // Files chosen to attach; the composer posts them to the draft one at a time.
   attach: [files: File[]];
   failed: [reason: string];
+  // The editor put the body into its own form (`MailEditor`).
+  rewritten: [before: string, after: string];
   // The two ways on from a draft changed elsewhere: what is written here kept, or the changed draft opened.
   keep: [];
   reopen: [];
