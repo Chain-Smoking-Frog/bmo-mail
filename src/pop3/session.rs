@@ -7,9 +7,11 @@ use async_pop::request::Request;
 use async_pop::response::Response;
 use async_pop::response::types::DataType;
 use async_pop::response::uidl::UidlResponse;
+use tokio::time::timeout;
 
 use crate::adapters::servers::{MailAccount, MailEndpoint, MailStream};
 use crate::fault::MailFault;
+use crate::pop3::stream::{Bounded, SILENCE};
 
 /// One message of the maildrop as a session lists it: its number in this session, its `UIDL` and its size.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,28 +68,41 @@ fn unstuffed(bytes: &[u8]) -> Vec<u8> {
 
 /// Opens a session with a POP3 server and reads its greeting.
 pub async fn connected(endpoint: &MailEndpoint) -> Result<Client<Box<dyn MailStream>>, MailFault> {
-  let stream = endpoint.connect_secured().await?;
+  let stream = timeout(SILENCE, endpoint.connect_secured())
+    .await
+    .map_err(|_| MailFault::server("the connection to the server did not open in time"))??;
+
+  greeted(stream).await
+}
+
+/// A client over an open connection, its server's greeting read.
+pub async fn greeted(stream: Box<dyn MailStream>) -> Result<Client<Box<dyn MailStream>>, MailFault> {
+  let stream: Box<dyn MailStream> = Box::new(Bounded::new(stream));
 
   async_pop::new(stream).await.map_err(fault)
 }
 
-/// Opens a session with the account's POP3 server and signs in.
-pub async fn open(endpoint: &MailEndpoint, account: &MailAccount) -> Result<Pop3Session, MailFault> {
-  let mut client = connected(endpoint).await?;
-
+/// Signs in on a session whose greeting has been read.
+pub async fn signed_in(
+  mut client: Client<Box<dyn MailStream>>,
+  account: &MailAccount,
+) -> Result<Pop3Session, MailFault> {
   client.login(&account.login, &account.password).await.map_err(fault)?;
 
   Ok(Pop3Session { client })
 }
 
+/// Opens a session with the account's POP3 server and signs in.
+pub async fn open(endpoint: &MailEndpoint, account: &MailAccount) -> Result<Pop3Session, MailFault> {
+  signed_in(connected(endpoint).await?, account).await
+}
+
 /// Signs in on a session opened with `connected`, and ends it.
 pub async fn sign_in_and_quit(
-  mut client: Client<Box<dyn MailStream>>,
+  client: Client<Box<dyn MailStream>>,
   account: &MailAccount,
 ) -> Result<(), MailFault> {
-  client.login(&account.login, &account.password).await.map_err(fault)?;
-
-  let _ = client.quit().await;
+  signed_in(client, account).await?.quit().await;
 
   Ok(())
 }

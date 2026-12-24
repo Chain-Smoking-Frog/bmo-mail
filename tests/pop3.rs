@@ -10,10 +10,13 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use bmo_mail::adapters::servers::MailAccount;
 use bmo_mail::client::{ClientFailure, MailClient};
 use bmo_mail::http::{Standing, router};
 use bmo_mail::labels::label_keyword;
 use bmo_mail::mail::{RuleAction, RuleCondition, RuleField, RuleMatch};
+use bmo_mail::pop3::session::{greeted, signed_in};
+use bmo_mail::pop3::stream::SILENCE;
 use bmo_mail::secrets::Secrets;
 use bmo_mail::settings::Settings;
 use bmo_mail::store::Store;
@@ -23,7 +26,7 @@ use bmo_mail::wire::{
   RuleMatching, Security, Send, SendState,
 };
 use bmo_mail::wording::Wording;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::relations::stand_in;
@@ -59,13 +62,53 @@ const ASKING: &str = "Received: from relay.example.com by mx.example.com; Tue, 2
                       Date: Tue, 20 Oct 2026 11:59:00 +0900\r\n\r\nplease confirm\r\n";
 
 /// What the stand-in POP3 server holds and saw: the maildrop's messages by `UIDL`, whether it speaks RFC 1939
-/// alone and refuses `CAPA` and `TOP`, how many sessions signed in, and every `DELE` it was sent.
+/// alone and refuses `CAPA` and `TOP`, how many sessions signed in, every `DELE` it was sent, and where it breaks
+/// off an answer, with how often it has.
 #[derive(Default)]
 struct Drop {
   messages: Vec<(String, String)>,
   bare: bool,
   sessions: usize,
   deletes: usize,
+  broken: Option<Break>,
+  breaks: usize,
+}
+
+/// Where the stand-in breaks off: half way through its answer to the command `at`, or its greeting, after which it
+/// closes the connection, or holds it open and says no more.
+#[derive(Clone, Copy)]
+struct Break {
+  at: &'static str,
+  closes: bool,
+}
+
+const GREETING: &str = "GREETING";
+
+/// Writes one answer, broken off where the stand-in is told to; whether the session goes on.
+async fn answered<S: AsyncWrite + Unpin>(
+  stream: &mut S,
+  drop: &Mutex<Drop>,
+  to: &str,
+  answer: &str,
+) -> bool {
+  let broken = {
+    let mut drop = drop.lock().unwrap();
+    let broken = drop.broken.filter(|broken| broken.at == to);
+
+    drop.breaks += usize::from(broken.is_some());
+    broken
+  };
+  let Some(broken) = broken else {
+    return write(stream, answer).await;
+  };
+
+  write(stream, &answer[..answer.len() / 2]).await;
+
+  if !broken.closes {
+    std::future::pending::<()>().await;
+  }
+
+  false
 }
 
 /// What the stand-in submission server took: each message's envelope recipients and its bytes.
@@ -81,7 +124,7 @@ fn settings(folder: &Path, account_service: &[(&str, String)]) -> Settings {
   support::settings(folder, &keys)
 }
 
-async fn write(stream: &mut TcpStream, text: &str) -> bool {
+async fn write<S: AsyncWrite + Unpin>(stream: &mut S, text: &str) -> bool {
   stream.write_all(text.as_bytes()).await.is_ok()
 }
 
@@ -103,13 +146,13 @@ fn multi_line(body: &str) -> String {
 }
 
 /// One POP3 session with the stand-in: the maildrop as it stood when it signed in.
-async fn serve_pop3(stream: TcpStream, drop: Arc<Mutex<Drop>>) {
+async fn serve_pop3<S: AsyncRead + AsyncWrite + Unpin>(stream: S, drop: Arc<Mutex<Drop>>) {
   let mut reader = BufReader::new(stream);
   let mut line = String::new();
   let mut held: Vec<(String, String)> = Vec::new();
   let bare = drop.lock().unwrap().bare;
 
-  if !write(reader.get_mut(), "+OK stand-in ready\r\n").await {
+  if !answered(reader.get_mut(), &drop, GREETING, "+OK stand-in ready\r\n").await {
     return;
   }
 
@@ -124,7 +167,8 @@ async fn serve_pop3(stream: TcpStream, drop: Arc<Mutex<Drop>>) {
     let number = |at: usize| words.get(at).and_then(|word| word.parse::<usize>().ok());
     let message =
       |held: &[(String, String)], at: usize| number(at).and_then(|n| held.get(n.wrapping_sub(1))).cloned();
-    let answer = match words.first().map(|word| word.to_ascii_uppercase()).as_deref() {
+    let command = words.first().map(|word| word.to_ascii_uppercase()).unwrap_or_default();
+    let answer = match Some(command.as_str()) {
       Some("CAPA" | "TOP") if bare => "-ERR not known here\r\n".to_owned(),
       Some("CAPA") => "+OK\r\nUSER\r\nUIDL\r\nTOP\r\n.\r\n".to_owned(),
       Some("USER") => "+OK\r\n".to_owned(),
@@ -166,14 +210,11 @@ async fn serve_pop3(stream: TcpStream, drop: Arc<Mutex<Drop>>) {
         drop.lock().unwrap().deletes += 1;
         "+OK\r\n".to_owned()
       }
-      Some("QUIT") => {
-        let _ = write(reader.get_mut(), "+OK bye\r\n").await;
-        return;
-      }
+      Some("QUIT") => "+OK bye\r\n".to_owned(),
       _ => "-ERR not known here\r\n".to_owned(),
     };
 
-    if !write(reader.get_mut(), &answer).await {
+    if !answered(reader.get_mut(), &drop, &command, &answer).await || command == "QUIT" {
       return;
     }
   }
@@ -890,4 +931,188 @@ async fn a_server_of_rfc_1939_alone_answering_neither_capa_nor_top_is_read_all_t
   assert_eq!(subjects, ["Notes", "Hello"]);
   assert_eq!(notes.text.as_deref().map(str::trim), Some("see the notes"));
   assert_eq!(fixture.drop.lock().unwrap().deletes, 0, "nothing is deleted from the maildrop");
+}
+
+/// A session over an in-memory connection whose stand-in breaks off as told, and keeps the connection open.
+async fn over_duplex(broken: Option<Break>, body: &str) -> Result<Option<Vec<u8>>, String> {
+  let (near, far) = tokio::io::duplex(1024);
+  let drop = Arc::new(Mutex::new(Drop {
+    messages: vec![("u-one".to_owned(), body.to_owned())],
+    broken,
+    ..Drop::default()
+  }));
+  let account = MailAccount {
+    address: "box@example.com".to_owned(),
+    login: "box".to_owned(),
+    password: PASSWORD.to_owned(),
+  };
+
+  tokio::spawn(serve_pop3(far, drop));
+
+  let client = greeted(Box::new(near)).await.map_err(|why| why.to_string())?;
+  let mut session = signed_in(client, &account).await.map_err(|why| why.to_string())?;
+  let read = match broken {
+    Some(Break { at: "UIDL", .. }) => session.listing().await.map(|_| None),
+    Some(Break { at: "TOP", .. }) => session.head(1).await,
+    _ => session.message(1).await,
+  };
+
+  session.quit().await;
+  read.map_err(|why| why.to_string())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pop3_server_that_falls_silent_is_waited_for_only_once() {
+  for at in [GREETING, "PASS", "UIDL", "TOP", "RETR", "QUIT"] {
+    let started = tokio::time::Instant::now();
+    let broken = Some(Break { at, closes: false });
+    let read = tokio::time::timeout(SILENCE * 10, over_duplex(broken, HELLO))
+      .await
+      .unwrap_or_else(|_| panic!("{at}: the session ends"));
+    let waited = started.elapsed();
+
+    assert_eq!(read.is_ok(), at == "QUIT", "{at}: {read:?}");
+    assert!(waited >= SILENCE && waited < SILENCE * 2, "{at}: waited {waited:?}");
+  }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_coming_in_slowly_is_read_whole_however_long_it_takes() {
+  let (near, mut far) = tokio::io::duplex(1024);
+  let pieces = ["+OK\r\n", "Subject: slow\r\n", "\r\n", "one\r\n", "two\r\n", ".\r\n"];
+  let account = MailAccount {
+    address: "box@example.com".to_owned(),
+    login: "box".to_owned(),
+    password: PASSWORD.to_owned(),
+  };
+
+  tokio::spawn(async move {
+    let mut reader = BufReader::new(&mut far);
+    let mut line = String::new();
+
+    write(reader.get_mut(), "+OK ready\r\n").await;
+
+    while reader.read_line(&mut line).await.unwrap_or(0) > 0 {
+      if line.starts_with("RETR") {
+        for piece in pieces {
+          tokio::time::sleep(SILENCE - Duration::from_secs(1)).await;
+          write(reader.get_mut(), piece).await;
+        }
+      } else if line.starts_with("CAPA") {
+        write(reader.get_mut(), "+OK\r\n.\r\n").await;
+      } else {
+        write(reader.get_mut(), "+OK\r\n").await;
+      }
+
+      line.clear();
+    }
+  });
+
+  let client = greeted(Box::new(near)).await.expect("the greeting reads");
+  let mut session = signed_in(client, &account).await.expect("it signs in");
+  let read = session.message(1).await.expect("the slow message reads");
+
+  assert_eq!(read.as_deref(), Some(b"Subject: slow\r\n\r\none\r\ntwo".as_slice()));
+}
+
+/// Runs a scenario on a thread and runtime of its own and fails where it has not ended in time: a read that never
+/// yields stops every timer of its runtime, and the runtime's end with it.
+fn ends_in_time(scenario: impl Future<Output = ()> + std::marker::Send + 'static) {
+  let (done, ended) = std::sync::mpsc::channel();
+  let running = std::thread::spawn(move || {
+    tokio::runtime::Runtime::new().expect("a runtime").block_on(scenario);
+
+    let _ = done.send(());
+  });
+
+  if ended.recv_timeout(Duration::from_secs(45)) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+    panic!("the service ends what a closed connection cut short");
+  }
+
+  if let Err(why) = running.join() {
+    std::panic::resume_unwind(why);
+  }
+}
+
+fn closing_at(fixture: &Fixture, at: Option<&'static str>) {
+  let mut drop = fixture.drop.lock().unwrap();
+
+  drop.broken = at.map(|at| Break { at, closes: true });
+  drop.breaks = 0;
+}
+
+#[test]
+fn a_pop3_connection_closed_half_way_fails_that_request_and_the_next_one_reads() {
+  ends_in_time(async {
+    for at in [GREETING, "PASS", "UIDL", "RETR", "QUIT"] {
+      let fixture = fixture(&format!("closed-{at}"), &[("u-hello", HELLO)], false).await;
+      let client = &fixture.client;
+      let id = client.messages("box", &MessageQuery::default()).await.expect("the inbox lists").items[0]
+        .id
+        .clone();
+
+      closing_at(&fixture, Some(at));
+
+      let cut = client.message("box", &id).await;
+
+      assert!(fixture.drop.lock().unwrap().breaks > 0, "{at}: the connection was closed there");
+
+      if at == "QUIT" {
+        assert!(cut.is_ok(), "{at}: what was read stands: {cut:?}");
+      } else {
+        assert!(
+          matches!(&cut, Err(ClientFailure::Answered { status: 502, answer: Some(answer), .. }) if answer.code == "upstream-failed"),
+          "{at}: {cut:?}"
+        );
+      }
+
+      closing_at(&fixture, None);
+      client
+        .message("box", &id)
+        .await
+        .unwrap_or_else(|why| panic!("{at}: the next read answers: {why:?}"));
+    }
+  });
+}
+
+#[test]
+fn new_mail_is_still_told_after_a_poll_whose_connection_closed_half_way() {
+  ends_in_time(async {
+    let fixture = fixture("closed-watch", &[("u-hello", HELLO)], false).await;
+    let pool = fixture.standing.store.pool().clone();
+    let (stop, stopping) = tokio::sync::watch::channel(false);
+    let watching = tokio::spawn(bmo_mail::watcher::watch(Arc::clone(&fixture.standing), stopping));
+
+    reached("the first poll sets the mark", || async {
+      sqlx::query_scalar::<_, i64>("SELECT last_uid FROM marks WHERE folder = 'INBOX'")
+        .fetch_optional(&pool)
+        .await
+        .expect("the mark reads")
+    })
+    .await;
+    closing_at(&fixture, Some("RETR"));
+    fixture.drop.lock().unwrap().messages.push(("u-fresh".to_owned(), FRESH.to_owned()));
+    reached("a poll is cut short", || async {
+      (fixture.drop.lock().unwrap().breaks > 0).then_some(())
+    })
+    .await;
+    closing_at(&fixture, None);
+
+    let query = EventQuery {
+      kinds: Some("message.created".to_owned()),
+      ..EventQuery::default()
+    };
+    let created = reached("the new mail is said", || async {
+      let page = fixture.client.events(&query).await.expect("the events read");
+
+      (!page.items.is_empty()).then_some(page.items)
+    })
+    .await;
+
+    let _ = stop.send(true);
+    let _ = watching.await;
+
+    assert_eq!(created.len(), 1, "{created:?}");
+    assert_eq!(created[0].data["subject"], "Fresh");
+  });
 }

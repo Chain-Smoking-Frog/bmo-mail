@@ -328,12 +328,12 @@ platform's own mail」); this service only hands it to the server.
     brings the folder up to date, since the server takes mail that arrived since into a
     connection's view only at a command: without that, the first read after new mail would miss it.
   - The mail server's per-user connection limit must leave room for both.
-- **No clock ends a conversation with a mail server.** Opening a connection — the greeting, STARTTLS
-  and the login — every IMAP command and every step of a submission wait for the server's answer,
-  however long it takes. A conversation ends on that answer, on the server refusing or closing the
-  connection, or on the connection breaking. Every IMAP and submission connection carries TCP
+- **No clock ends a conversation with an IMAP or submission server.** Opening a connection — the
+  greeting, STARTTLS and the login — every IMAP command and every step of a submission wait for the
+  server's answer, however long it takes. A conversation ends on that answer, on the server refusing or
+  closing the connection, or on the connection breaking. Every IMAP and submission connection carries TCP
   keep-alive probes, so a server that is gone, or a network that lost the connection without a word,
-  breaks the connection instead of leaving it waiting.
+  breaks the connection instead of leaving it waiting. A POP3 session is bounded (「A POP3 account」).
 - **A read through the work connection that fails on the server's side** — a connection the server
   closed while it stood unused, a pipe that broke — is asked once more on a connection opened again,
   and the journal says so; a second failure is the read's answer. A write is never asked twice, since
@@ -379,8 +379,12 @@ submission server, with its drafts kept in the store.
 - **One connection at a time, opened for each piece of work.** A POP3 server locks the maildrop for the
   session that holds it and shows that session the maildrop as it stood at its login. So every read and
   every poll opens a session, signs in, does its work, and ends it with `QUIT`; nothing holds a session
-  between them, and the watcher and the routes take turns at it. A session is opened, waited on and
-  probed as every connection to a mail server is (「Connections and the watcher」).
+  between them, and the watcher and the routes take turns at it. A session's connection carries the
+  keep-alive probes of 「Connections and the watcher」.
+- **A POP3 session never waits without end.** A connection that takes more than a minute to open, a server
+  that sends nothing for a minute while it is waited for, or one that closes the connection in the middle of
+  an answer ends the session in failure and gives up the turn. An answer whose bytes keep coming is read to
+  its end, however long it takes. A connection lost at `QUIT` leaves what the session read standing.
 - **Nothing is deleted from the server.** The service never sends `DELE`, so `QUIT` leaves the maildrop
   exactly as it was. No setting offers deleting: the service keeps no copy of a body, so a message taken
   off the server would be gone from every view.
