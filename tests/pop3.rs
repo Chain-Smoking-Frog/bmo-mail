@@ -10,6 +10,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use axum::extract::Request;
+use axum::middleware::{Next, from_fn};
 use bmo_mail::account_settings::write_settings;
 use bmo_mail::adapters::servers::MailAccount;
 use bmo_mail::client::{ClientFailure, MailClient, segment};
@@ -141,7 +143,7 @@ async fn answered<S: AsyncWrite + Unpin>(
   false
 }
 
-/// A send held half way: told that the stand-in has read a message whole, and told to answer it.
+/// An answer held back: told that the stand-in has read what it answers, and told to answer it.
 #[derive(Default)]
 struct Pause {
   read: Notify,
@@ -149,10 +151,12 @@ struct Pause {
 }
 
 /// What the stand-in submission server took: each message's envelope recipients and its bytes; whether it
-/// refuses every message once it has read it; and the pause it makes before it answers one.
+/// refuses every message once it has read it; and the pauses it makes before it says what it offers and before it
+/// answers a message.
 #[derive(Default)]
 struct Submitted {
   refusing: bool,
+  offering: Option<Arc<Pause>>,
   pause: Option<Arc<Pause>>,
   messages: Vec<(Vec<String>, String)>,
 }
@@ -283,6 +287,13 @@ async fn serve_smtp(stream: TcpStream, submitted: Arc<Mutex<Submitted>>) {
 
     let upper = line.to_ascii_uppercase();
     let answer = if upper.starts_with("EHLO") {
+      let offering = submitted.lock().unwrap().offering.clone();
+
+      if let Some(pause) = offering {
+        pause.read.notify_one();
+        pause.go.notified().await;
+      }
+
       "250-stand-in\r\n250-AUTH PLAIN\r\n250 SIZE 10000000\r\n".to_owned()
     } else if upper.starts_with("AUTH PLAIN") {
       "235 accepted\r\n".to_owned()
@@ -1309,6 +1320,73 @@ async fn a_send_that_fails_and_a_change_cut_off_leave_the_draft_to_be_written() 
   let again = change_beside(client, &reply, "Again").await.expect("the change ends");
 
   assert_eq!(again.expect("the draft is changed again").subject, "Again");
+}
+
+/// Tells that what held it is gone.
+struct Gone(Arc<Notify>);
+
+impl std::ops::Drop for Gone {
+  fn drop(&mut self) {
+    self.0.notify_one();
+  }
+}
+
+#[tokio::test]
+async fn a_write_cut_off_while_it_holds_the_drafts_turn_is_finished_before_the_next() {
+  let fixture = fixture("cut-holding", &[], false).await;
+  let client = &fixture.client;
+  let draft = client.create_draft("box", &NewDraft::default()).await.expect("a draft is started");
+  let pause = Arc::new(Pause::default());
+  let dropped = Arc::new(Notify::new());
+  let telling = Arc::clone(&dropped);
+  let app = router(Arc::clone(&fixture.standing)).expect("the routes stand").layer(from_fn(
+    move |request: Request, next: Next| {
+      let gone = Gone(Arc::clone(&telling));
+
+      async move {
+        let _gone = gone;
+
+        next.run(request).await
+      }
+    },
+  ));
+  let listener = TcpListener::bind("127.0.0.1:0").await.expect("the service listens");
+  let cutting =
+    MailClient::new(format!("http://{}", listener.local_addr().expect("the address is known")), TOKEN)
+      .acting_for(OWNER);
+
+  tokio::spawn(async move { axum::serve(listener, app).await });
+  // The file's own size is held against what the submission server takes, asked under the turn.
+  fixture.submitted.lock().unwrap().offering = Some(Arc::clone(&pause));
+
+  let id = draft.id.clone();
+  let cut = tokio::spawn(async move {
+    let file = NewAttachment {
+      name: "kept.txt".to_owned(),
+      media_type: "text/plain".to_owned(),
+      content: "aGVsbG8gZmlsZQ==".to_owned(),
+      revision: None,
+    };
+
+    cutting.attach("box", &id, &file).await
+  });
+
+  tokio::time::timeout(Duration::from_secs(20), pause.read.notified())
+    .await
+    .expect("the server is asked in time");
+  cut.abort();
+  tokio::time::timeout(Duration::from_secs(20), dropped.notified())
+    .await
+    .expect("the request is let go in time");
+
+  let next = change_beside(client, &draft, "Next");
+
+  pause.go.notify_one();
+
+  let next = next.await.expect("the change ends").expect("the next change is made");
+
+  assert_eq!(next.subject, "Next");
+  assert_eq!(next.attachments.iter().map(|file| file.name.as_str()).collect::<Vec<_>>(), ["kept.txt"]);
 }
 
 #[tokio::test]

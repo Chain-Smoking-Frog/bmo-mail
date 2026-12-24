@@ -7,7 +7,6 @@ use axum::http::{Method, StatusCode};
 use axum::response::Response;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use tokio::sync::OwnedMutexGuard;
 
 use crate::account_settings::read_settings;
 use crate::fault::MailFault;
@@ -194,21 +193,42 @@ impl Route for ReadDraft {
 
 crate::route!(ReadDraft);
 
-/// The draft a write changes, refused where it is no longer the revision the write names, and the draft's turn,
-/// which the write holds until what it writes is saved.
+/// The route's write of the draft `id` names, made once its turn comes and holding it until the write has ended.
+/// Begun, it is finished though the request goes away, on a task of its own: one stopped midway could leave two
+/// copies of the draft. A request gone before the turn came writes nothing.
+async fn in_turn<Work, Done>(call: &mut Call, id: String, work: Work) -> Result<Response, Refused>
+where
+  Work: FnOnce(MailContext, String) -> Done,
+  Done: Future<Output = Result<Response, MailFault>> + std::marker::Send + 'static,
+{
+  with_account(call, |mail| async move {
+    let turn = mail.standing.draft_turns.take(mail.account.id, &id).await;
+    let write = work(mail, id);
+
+    tokio::spawn(async move {
+      let _turn = turn;
+
+      write.await
+    })
+    .await
+    .map_err(MailFault::server)?
+  })
+  .await
+}
+
+/// The draft a write changes, refused where it is no longer the revision the write names.
 async fn written_on(
   mail: &MailContext,
   id: &str,
   read: Option<&DraftRevision>,
-) -> Result<(OwnedMutexGuard<()>, mail::Draft), MailFault> {
-  let turn = mail.standing.draft_turns.take(mail.account.id, id).await;
+) -> Result<mail::Draft, MailFault> {
   let draft = mail.mailbox.draft(id).await?;
 
   if let Some(read) = read {
     read.check(&mail.mailbox.revision(&draft).await?)?;
   }
 
-  Ok((turn, draft))
+  Ok(draft)
 }
 
 /// The draft saved, as a write answers it: with its new revision where the write named the one it was made on.
@@ -266,8 +286,8 @@ impl Route for ChangeDraft {
 
     let read = named_revision(patch.revision.as_deref())?;
 
-    with_account(&mut call, |mail| async move {
-      let (_turn, mut draft) = written_on(&mail, &id, read.as_ref()).await?;
+    in_turn(&mut call, id, |mail, id| async move {
+      let mut draft = written_on(&mail, &id, read.as_ref()).await?;
 
       if let Some(to) = &patch.to {
         draft.to = recipients(to)?;
@@ -346,9 +366,7 @@ impl Route for DeleteDraft {
   async fn answer(&self, mut call: Call) -> Result<Response, Refused> {
     let id = call.key("draftId").await?;
 
-    with_account(&mut call, |mail| async move {
-      let _turn = mail.standing.draft_turns.take(mail.account.id, &id).await;
-
+    in_turn(&mut call, id, |mail, id| async move {
       mail.mailbox.discard_draft(&id).await?;
 
       Ok(nothing())
@@ -384,11 +402,11 @@ impl Route for CreateAttachment {
     let file: NewAttachment = call.body().await?;
     let read = named_revision(file.revision.as_deref())?;
 
-    with_account(&mut call, |mail| async move {
+    in_turn(&mut call, id, |mail, id| async move {
       let bytes = STANDARD
         .decode(file.content.trim())
         .map_err(|why| Refused::bad_request(format!("the content is not base64: {why}")))?;
-      let (_turn, mut draft) = written_on(&mail, &id, read.as_ref()).await?;
+      let mut draft = written_on(&mail, &id, read.as_ref()).await?;
       let mut sizes: Vec<u64> = draft
         .attachments
         .iter()

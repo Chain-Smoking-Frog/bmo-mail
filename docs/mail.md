@@ -337,7 +337,8 @@ platform's own mail」); this service only hands it to the server.
 - **A read through the work connection that fails on the server's side** — a connection the server
   closed while it stood unused, a pipe that broke — is asked once more on a connection opened again,
   and the journal says so; a second failure is the read's answer. A write is never asked twice, since
-  the first may have taken.
+  the first may have taken. Work dropped in the middle of a command lets its connection go, so the next piece of
+  work never waits for an answer that was another's.
 - **A dropped watch connection** is opened again after a wait that starts at the settings'
   `watcher.retry_ms`, five seconds by default, and doubles to a minute, and the journal says each time
   it dropped and each time it stands again. The connection opened again takes whatever arrived above the high-water mark while nobody watched, as on start. A

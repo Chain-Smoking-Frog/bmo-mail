@@ -5,6 +5,7 @@ mod accounts;
 mod console;
 mod declared;
 mod drafts;
+mod imap_session;
 mod keys;
 mod mcp;
 mod pop3;

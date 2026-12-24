@@ -76,9 +76,19 @@ struct Open {
 }
 
 /// The work connection held for one piece of work, the folder it selected with it. A piece of work ends
-/// by settling what it did, so a connection a server fault was met on is opened again by the next.
+/// by settling what it did, so a connection a server fault was met on is opened again by the next, as is one whose
+/// work was dropped before it settled: the server may still be answering what that work asked.
 pub struct Connection {
   guard: OwnedMutexGuard<Option<Open>>,
+  sound: bool,
+}
+
+impl Drop for Connection {
+  fn drop(&mut self) {
+    if !self.sound {
+      *self.guard = None;
+    }
+  }
 }
 
 impl Connection {
@@ -121,9 +131,7 @@ impl Connection {
 
   /// What the work came to, the connection let go of where the fault was the server's.
   pub fn settle<T>(mut self, done: Result<T, MailFault>) -> Result<T, MailFault> {
-    if matches!(done, Err(MailFault::Server(_))) {
-      *self.guard = None;
-    }
+    self.sound = !matches!(done, Err(MailFault::Server(_)));
 
     done
   }
@@ -137,7 +145,10 @@ impl Connection {
     };
     let guard = Arc::new(AsyncMutex::new(Some(open))).lock_owned().await;
 
-    Self { guard }
+    Self {
+      guard,
+      sound: false,
+    }
   }
 
   /// The next UID the selected folder will give, as the server said when it was selected.
@@ -273,7 +284,10 @@ impl MailSession {
       });
     }
 
-    Ok(Connection { guard })
+    Ok(Connection {
+      guard,
+      sound: false,
+    })
   }
 
   /// The connection held for this caller alone with the folder selected. Selecting it reads it up to date:
