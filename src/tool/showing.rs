@@ -154,8 +154,10 @@ pub(super) fn drafted(draft: &Draft) -> Vec<String> {
       .join(", ");
 
     lines.push(format!(
-      "missing pictures: {named}; the body names them and the draft does not hold them, so each goes out as a \
-       broken picture; a quote may name one its original never held or one past the quote's limit"
+      "missing pictures: {named}; the body names them and the draft does not hold them, so a send is refused: tell \
+       the person, then put each back into the body or take it out, or, once they say to send it without them, give \
+       bmo/mail_send their names in acceptMissingPictures; a quote may name one its original never held or one past \
+       the quote's limit"
     ));
   }
   if draft.receipt_requested {

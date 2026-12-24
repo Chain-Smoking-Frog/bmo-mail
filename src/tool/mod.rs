@@ -268,7 +268,7 @@ pub fn refused(fault: ClientFailure) -> String {
     why.push_str(&format!(" Only {who} may do this."));
   }
   if let Some(next) = refusal.next {
-    why.push_str(&format!(" Next: {next}."));
+    why.push_str(&format!(" Next: {}.", next.trim_end_matches('.')));
   }
 
   why

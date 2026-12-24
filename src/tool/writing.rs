@@ -214,6 +214,10 @@ struct SendAsk {
   /// can take it back.
   #[serde(default)]
   send_at: Option<i64>,
+  /// The names in `missingPictures` the person was told of and said to send without. A picture is named here only
+  /// once they answered so; a missing one left out refuses the send.
+  #[serde(default)]
+  accept_missing_pictures: Vec<String>,
 }
 
 /// `mail_send_read`: the send to read.
@@ -416,7 +420,7 @@ impl Entry for SendDraft {
       draft_id: ask.draft_id,
       send_at: ask.send_at,
       revision: Some(ask.revision),
-      accept_missing_pictures: Vec::new(),
+      accept_missing_pictures: ask.accept_missing_pictures,
     };
     let send = call.mail().create_send(&ask.account_name, &send).await.map_err(refused)?;
     let zone = call.zone()?;
@@ -433,6 +437,22 @@ impl Entry for SendDraft {
   }
 }
 
+/// The step to take after a send failed under this code.
+fn after_failure(code: Option<&str>) -> &'static str {
+  match code {
+    Some("missing-pictures") => {
+      "Nothing went out and the draft stays. Read it with bmo/mail_draft_read and tell the person which pictures \
+       are missing: put them back or take them out of the body, or, once the person says to send it without them, \
+       send it with that read's revision and their names in acceptMissingPictures."
+    }
+    Some("draft-changed") => {
+      "Nothing went out and the draft stays. Read it with bmo/mail_draft_read, show the person what changed and \
+       ask them again before sending."
+    }
+    _ => "Tell the person why, and send it again only where they say so.",
+  }
+}
+
 /// A send as a person reads it: its ids, where it stands, when it goes and why it failed.
 fn sending(send: &Send, zone: Tz) -> Vec<String> {
   let head = format!(
@@ -446,6 +466,7 @@ fn sending(send: &Send, zone: Tz) -> Vec<String> {
 
   if let Some(failure) = send.failure.as_deref().filter(|why| !why.trim().is_empty()) {
     lines.push(format!("it failed: {failure}"));
+    lines.push(after_failure(send.failure_code.as_deref()).to_owned());
   }
   if send.state == SendState::Waiting {
     lines.push(format!(

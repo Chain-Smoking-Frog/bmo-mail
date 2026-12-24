@@ -689,11 +689,12 @@ the hosted tool (「The hosted tool」), which decides the person afresh on ever
 | `mail_draft` | `POST /accounts/{accountName}/drafts` | `accountName`; `replyTo`, `replyAll`, `forward` |
 | `mail_draft_update` | `PATCH /accounts/{accountName}/drafts/{draftId}` | `accountName`, `draftId`; the fields to change, a reply's or a forward's new text as `lead` (HTML) or `leadText` (plain) |
 | `mail_draft_read` | `GET /accounts/{accountName}/drafts/{draftId}` | `accountName`, `draftId` |
-| `mail_send` | `POST /accounts/{accountName}/sends` | `accountName`, `draftId`, `revision`; `sendAt` |
+| `mail_send` | `POST /accounts/{accountName}/sends` | `accountName`, `draftId`, `revision`; `sendAt`, `acceptMissingPictures` |
 | `mail_send_read` | `GET /accounts/{accountName}/sends/{sendId}` | `accountName`, `sendId` |
 
 A draft goes only as the person read it, in the order of 「The hosted tool」: `mail_draft_read` and show the
-person, its pictures and their sizes included, `mail_send` with that read's `revision` once they say to, read again and ask again on `draft-changed`,
+person, its pictures and their sizes and the missing ones included, `mail_send` with that read's `revision` and the
+missing pictures they accepted once they say to, read again and ask again on `draft-changed` and `missing-pictures`,
 and `mail_send_read` soon after `sendAt`.
 
 ## The hosted tool
@@ -718,7 +719,7 @@ schemas, so adding one changes its own file, its manifest block and its schemas 
 | `bmo/mail_draft` | `POST /accounts/{accountName}/drafts` | the draft started and saved in the drafts folder, its body left out: `replyTo`, `replyAll`, `forward` |
 | `bmo/mail_draft_update` | `PATCH /accounts/{accountName}/drafts/{draftId}` | the draft saved again under the same id, its body left out: any of `to`, `cc`, `bcc`, `subject`, `body` or `lead` or `leadText`, `attachments`, `receiptRequested` |
 | `bmo/mail_draft_attach` | `POST /accounts/{accountName}/drafts/{draftId}/attachments` | the draft with the file attached, its body left out; the file is read from `path` on the machine the call runs on, which is the person's alone who holds `editor` on the machine's files |
-| `bmo/mail_send` | `POST /accounts/{accountName}/sends` | the send, which waits for the account's undo span: `draftId`, `revision`, `sendAt?` |
+| `bmo/mail_send` | `POST /accounts/{accountName}/sends` | the send, which waits for the account's undo span: `draftId`, `revision`, `sendAt?`, `acceptMissingPictures?` |
 | `bmo/mail_send_read` | `GET /accounts/{accountName}/sends/{sendId}` | the send as it stands, with why it failed |
 | `bmo/mail_send_cancel` | `DELETE /accounts/{accountName}/sends/{sendId}` | lines saying the waiting send is taken back and its draft stays; the route answers nothing of its own |
 | `bmo/mail_sent` | none: the person's own machine | the subject, recipients and sending time of each message sent on `day`, on the Outlook road else the Graph road |
@@ -790,9 +791,10 @@ schemas, so adding one changes its own file, its manifest block and its schemas 
 - **A draft goes only as the person read it.** `bmo/mail_send` requires the `revision`, so the order is: read
   the finished draft with `bmo/mail_draft_read` and show it to the person, with every picture that goes out and its
   size, those the body hides included, and what `missingPictures` names; once they say to send it, send with
-  that read's `revision`; on `draft-changed` read it again, show what differs and ask them again, never reading
-  and sending at once; soon after `sendAt`, check with `bmo/mail_send_read` and tell them where it failed, a
-  send no longer kept (404) saying nothing of whether it went.
+  that read's `revision`, naming in `acceptMissingPictures` the missing pictures they said to send without and no
+  other; on `draft-changed` and `missing-pictures` read it again, show what differs or is missing and ask them again,
+  never reading and sending at once; soon after `sendAt`, check with `bmo/mail_send_read`, whose lines name the step
+  after a failure, and tell them where it failed, a send no longer kept (404) saying nothing of whether it went.
   The service holds the draft to the revision; that the person saw that read is the manual's and the skill's rule.
 - **A mail goes out only on the person's own word.** A flag, a label, a folder and a draft stay inside that
   person's mailbox; `bmo/mail_send` carries a message out to its recipients, so its manifest gives it the host's

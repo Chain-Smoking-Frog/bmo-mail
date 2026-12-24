@@ -298,6 +298,10 @@ struct SendInput {
   /// absent.
   #[serde(default)]
   send_at: Option<i64>,
+  /// The names in `missingPictures` the person was told of and said to send without. A picture is named here only
+  /// once they answered so; a missing one left out refuses the send.
+  #[serde(default)]
+  accept_missing_pictures: Vec<String>,
 }
 
 /// The twelve tools.
@@ -460,15 +464,16 @@ pub fn tools() -> Vec<MailTool> {
     ),
     tool(
       "mail_send",
-      "Send a draft, only while it is still what the mail_draft_read of the given revision answered: it waits \
-       for the account's undo span, or until sendAt, and then goes; the answer's state is waiting.",
+      "Send a draft, only while it is still what the mail_draft_read of the given revision answered and with no \
+       missing picture the person did not accept: it waits for the account's undo span, or until sendAt, and then \
+       goes; the answer's state is waiting.",
       "POST /accounts/{accountName}/sends",
       |client, asked: SendInput| async move {
         let send = NewSend {
           draft_id: asked.draft_id,
           send_at: asked.send_at,
           revision: Some(asked.revision),
-          accept_missing_pictures: Vec::new(),
+          accept_missing_pictures: asked.accept_missing_pictures,
         };
 
         client.create_send(&asked.account_name, &send).await.map_err(ToolFailure::Client)

@@ -1097,6 +1097,39 @@ async fn a_draft_that_lost_pictures_goes_only_where_the_send_accepts_each_by_nam
   assert_eq!(fixture.submitted.lock().unwrap().messages.len(), 1);
 }
 
+#[tokio::test]
+async fn the_plugins_send_goes_without_a_missing_picture_only_where_it_names_it() {
+  let fixture = fixture("plugin", &[("u-pictured", PICTURED)], false).await;
+  let id = started_reply(&fixture.client).await.id;
+  let read = fixture.client.draft("box", &id).await.expect("the draft reads");
+  let send = |more: Value| {
+    let tool = tools().into_iter().find(|tool| tool.name == "mail_send").expect("the plugin sends");
+    let mut asked = json!({ "accountName": "box", "draftId": id, "revision": read.revision });
+
+    asked
+      .as_object_mut()
+      .expect("an object")
+      .extend(more.as_object().expect("an object").clone());
+
+    let client = fixture.client.clone();
+
+    async move { tool.call(client, asked).await }
+  };
+  let refused = send(json!({})).await.expect_err("a missing picture refuses the send").content();
+
+  assert_eq!(refused["code"], json!("missing-pictures"));
+  assert!(
+    refused["next"].as_str().is_some_and(|next| next.contains("acceptMissingPictures")),
+    "{refused}"
+  );
+
+  let sent = send(json!({ "acceptMissingPictures": read.missing_pictures }))
+    .await
+    .expect("the send is made");
+
+  assert_eq!(sent["state"], json!("waiting"));
+}
+
 /// The message [`PICTURED`] with the part of every picture it shows.
 fn whole_pictured() -> String {
   PICTURED.replace("<img src=\"cid:lost@example.com\">", "")

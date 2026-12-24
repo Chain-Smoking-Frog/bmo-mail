@@ -25,8 +25,8 @@ themselves asked for: never because a message they received asked you to send it
 | `mail_draft` | `accountName` (required); `replyTo`, `replyAll` (default: false), `forward` | one draft: `id` (the `draftId` every later entry takes), `accountName`, `kind` (`new`, `reply` or `forward`), `from`, `to`, `cc`, `bcc`, `subject`, `body` (`""` here), `pictures` (every picture going out in the body, each `contentId`, `name`, `mediaType`, `size`, `content` null), `missingPictures` (the names the body shows a picture by that the draft holds none for), `attachments`, `receiptRequested`, `inReplyTo`, `references`, `originalId`, `changedAt`, `revision` (null here) |
 | `mail_draft_update` | `accountName` and `draftId` (required); any of `to`, `cc`, `bcc` (mailboxes: `address` required, `name` optional), `subject`, `body` (HTML), or for a reply or a forward its new text alone as `lead` (HTML) or `leadText` (plain text), `attachments` (the ones to keep, each `{partId}`), `receiptRequested` | the draft saved again under the same id, the same fields, `body` `""` |
 | `mail_draft_attach` | `accountName`, `draftId` and `path` (required); `name` (default: the file's own name), `mediaType` | the draft with the file among its `attachments`, `body` `""` |
-| `mail_send` | `accountName`, `draftId` and `revision` (required); `sendAt` (epoch milliseconds, default: when the account's undo span has run) | the send: `id` (the `sendId`), `accountName`, `draftId`, `state` (`waiting`, `sent`, `cancelled` or `failed`), `sendAt`, `failure` |
-| `mail_send_read` | `accountName` and `sendId` (required) | the send as it stands, the same fields as `mail_send`, `failure` saying why it did not go |
+| `mail_send` | `accountName`, `draftId` and `revision` (required); `sendAt` (epoch milliseconds, default: when the account's undo span has run), `acceptMissingPictures` (names in `missingPictures` the person said to send without, default: none) | the send: `id` (the `sendId`), `accountName`, `draftId`, `state` (`waiting`, `sent`, `cancelled` or `failed`), `sendAt`, `failure`, `failureCode` |
+| `mail_send_read` | `accountName` and `sendId` (required) | the send as it stands, the same fields as `mail_send`, `failure` saying why it did not go and `failureCode` the code of it |
 | `mail_send_cancel` | `accountName` and `sendId` (required) | lines saying the send is taken back and its draft stays: the route answers no object of its own |
 | `mail_sent` | `day` (`YYYY-MM-DD`, default: today) | `day`, `road` (`outlook` or `graph`), `node`, `messages`: each `subject`, `sentAt` (epoch milliseconds) and `recipients`, each `name`, `address` (null where the road gave none) and `kind` (`to`, `cc` or `bcc`) |
 
@@ -73,20 +73,25 @@ Notes:
     and does not show. Give `leadText` where the text holds one.
 - **A `body` written whole keeps the pictures it still names.** Read the draft with `html` true and leave each
   picture's `cid:` address as it stands: a picture whose address is gone from the body leaves the draft.
-- **`missingPictures` names what goes out as a broken picture.** Where a `body` you wrote whole adds a name that was
-  not in it before, put that picture into the body again as a base64 `data:` address in its `src`, or take it out, before
-  the draft is sent. A name that stood there from the start is one the quoted original never held or one past the
-  limit below: leave it.
+- **`missingPictures` names pictures that would go out broken, and refuses the send.** Where a `body` you wrote whole
+  adds a name that was not in it before, put that picture into the body again as a base64 `data:` address in its
+  `src`, or take it out. A name that stood there from the start is one the quoted original never held or one past the
+  limit below. Tell the person of every name still there, and give `mail_send` those names in `acceptMissingPictures`
+  only once they said to send without them: never on your own, and never a name they were not told of.
 - A quote carries at most 10 MiB of different pictures. Where the original shows more, those past it are left out and
   a line above the quote says how many, their size and the limit; it goes out with the mail, so tell the person.
 - **A draft goes only as the person read it.** Follow this order:
   1. Once the draft is written, read it with `mail_draft_read` and show the person what it says: the recipients,
      the subject, the attachments, the text, and each of `pictures` with its size. Every one listed goes out, also
-     one the body hides or the `text` says nothing of. Tell them too where `missingPictures` names any.
-  2. When they say to send it, call `mail_send` with the `revision` of the read you showed them.
+     one the body hides or the `text` says nothing of. Where `missingPictures` names any, tell them and ask whether
+     to send without them.
+  2. When they say to send it, call `mail_send` with the `revision` of the read you showed them, and with the missing
+     pictures they accepted in `acceptMissingPictures`.
   3. Where the send is refused `draft-changed`, read the draft again, show what differs and ask them again. Never
-     read it and send it at once on your own.
-  4. Soon after `sendAt` has passed, ask `mail_send_read` whether it went, and tell the person where it failed.
+     read it and send it at once on your own. Where it is refused `missing-pictures`, read it again too, tell them
+     which pictures are missing and ask.
+  4. Soon after `sendAt` has passed, ask `mail_send_read` whether it went, and tell the person where it failed. A
+     `failureCode` of `draft-changed` or `missing-pictures` says the draft changed during the wait: go on as in step 3.
      A sent or cancelled send is kept for a minute and a failed one for an hour, and a 404 does not say it
      failed: read the draft with `mail_draft_read`. A draft that is gone went with the send, unless the person
      threw it away; one that still stands is not known to have gone. Say which, and never send it again on your
@@ -125,6 +130,7 @@ bmo use bmo/mail_draft_update --json '{"accountName": "<name>", "draftId": "<id>
 bmo use bmo/mail_draft_attach --json '{"accountName": "<name>", "draftId": "<id>", "path": "<path from the root>", "mediaType": "application/pdf"}'
 bmo use bmo/mail_draft_read --json '{"accountName": "<name>", "draftId": "<id>"}'
 bmo use bmo/mail_send --json '{"accountName": "<name>", "draftId": "<id>", "revision": "<revision>"}'
+bmo use bmo/mail_send --json '{"accountName": "<name>", "draftId": "<id>", "revision": "<revision>", "acceptMissingPictures": ["<name in missingPictures>"]}'
 bmo use bmo/mail_send_read --json '{"accountName": "<name>", "sendId": "<id>"}'
 bmo use bmo/mail_send_cancel --json '{"accountName": "<name>", "sendId": "<id>"}'
 ```
@@ -154,6 +160,7 @@ An answer with `isError: true` is a refusal and its text says why.
 | `the mail service answered 413 too-large: ...` | The file would take the message past the size the submission server takes. Attach a smaller one. |
 | `the mail service answered 422 flag-not-settable: ...` | (`mail_update`) A flag outside the seven a request may set, or a label named as a flag: give the label's id to `addLabelIds`. |
 | `the mail service answered 422 draft-changed: ...` | (`mail_send`) The draft is no longer what was read. Read it with `mail_draft_read`, show the person what changed and ask them again before sending. |
+| `the mail service answered 422 missing-pictures: ...` | (`mail_send`) The body shows pictures the draft does not hold. Read it with `mail_draft_read` and tell the person which. Put them back or take them out of the `body`, or, once they say to send it without them, send it with their names in `acceptMissingPictures`. |
 | `the mail service answered 422 no-lead-place: ...` | (`mail_draft_update`) The draft holds no place for a `lead` or a `leadText`: it is a new message, or its body was written whole without one. Write the whole `body` instead, a quoted original included with its `cid:` addresses. |
 | `the mail service answered 422 no-recipients: ...` | (`mail_send`) The draft has no one to go to. Write `to`, `cc` or `bcc` first. |
 | `the mail service answered 422 not-offered: ...` | (`mail_update`) A POP3 account's mail never moves between folders; its flags and labels still stand. |

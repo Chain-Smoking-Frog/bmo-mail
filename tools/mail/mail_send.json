@@ -24,6 +24,14 @@
       ],
       "format": "int64",
       "default": null
+    },
+    "acceptMissingPictures": {
+      "description": "The names in `missingPictures` the person was told of and said to send without. A picture is named here only\nonce they answered so; a missing one left out refuses the send.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
     }
   },
   "additionalProperties": false,

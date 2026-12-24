@@ -63,6 +63,9 @@ const ONLY_HTML: &str = "<p>the plan, holding no text</p>";
 /// The revision a read of a draft answers here.
 const REVISION: &str = "0000000000000001.0000000000000002.0000000000000003.0000000000000004";
 
+/// Why a draft lacking a picture is not sent, in the service's own words.
+const LACKING: &str = "the body shows pictures the draft does not hold: lost@example.com";
+
 /// The file `mail_draft_attach` attaches: a path on the machine the call runs on, and what stands there.
 const ATTACHED: &str = "attached.txt";
 const ATTACHED_BYTES: &[u8] = b"the file attached to the draft";
@@ -195,13 +198,19 @@ async fn mailboxes(State(asked): State<Shared>, request: Request) -> Response {
     ]);
     read
   } else if let Some(id) = path.split("/sends/").nth(1) {
-    let failed = id == "stopped";
+    let failure = match id {
+      "stopped" => Some(("draft-changed", "the draft changed after it was read: body")),
+      "lacking" => Some(("missing-pictures", LACKING)),
+      "unanswered" => Some(("upstream-failed", "the connection was closed")),
+      _ => None,
+    };
 
     json!({
       "id": id, "accountName": named, "draftId": "d1",
-      "state": if failed { "failed" } else { "sent" },
+      "state": if failure.is_some() { "failed" } else { "sent" },
       "sendAt": MORNING,
-      "failure": failed.then_some("the draft changed after it was read: body"),
+      "failure": failure.map(|(_, why)| why),
+      "failureCode": failure.map(|(code, _)| code),
     })
   } else if let Some(id) = path.split("/messages/").nth(1) {
     // A message read whole, holding the bodies its id says it holds.
@@ -356,6 +365,17 @@ fn queued(named: &str, new: &Value) -> Response {
       axum::Json(json!({
         "code": "draft-changed", "error": "the draft changed after it was read: subject",
         "next": "read the draft again",
+      })),
+    )
+      .into_response();
+  }
+
+  if new["draftId"].as_str() == Some("lacking") && new["acceptMissingPictures"].is_null() {
+    return (
+      StatusCode::UNPROCESSABLE_ENTITY,
+      axum::Json(json!({
+        "code": "missing-pictures", "error": LACKING,
+        "next": "Read the draft again and tell the person which pictures are missing.",
       })),
     )
       .into_response();
@@ -1219,6 +1239,57 @@ async fn a_change_says_which_pictures_its_body_names_and_the_draft_lacks() {
   assert!(!lines(&whole).contains("missing pictures"), "{}", lines(&whole));
   assert_eq!(lacking["structuredContent"]["missingPictures"], json!(["lost@example.com"]));
   assert!(said.contains("missing pictures: \"lost@example.com\""), "{said}");
+  assert!(
+    said.contains("acceptMissingPictures"),
+    "the way to send it without them is named: {said}"
+  );
+}
+
+#[tokio::test]
+async fn a_send_carries_the_missing_pictures_the_person_accepted_and_no_other() {
+  let (asked, root) = stand_ins("accepted", Turn::Own).await;
+  let mut lacking = json!({ "accountName": "box", "draftId": "lacking", "revision": REVISION });
+  let why = refusal_text(&answer(&call(&root, "mail_send", "u60", lacking.clone()), morning()).await);
+
+  assert_eq!(
+    sent_body(&asked, 0),
+    json!({ "draftId": "lacking", "sendAt": null, "revision": REVISION }),
+    "nothing the call did not name is accepted for it"
+  );
+  assert!(why.contains(&format!("422 missing-pictures: {LACKING}")), "{why}");
+  assert!(
+    why.ends_with("Next: Read the draft again and tell the person which pictures are missing."),
+    "{why}"
+  );
+
+  lacking["acceptMissingPictures"] = json!(["lost@example.com"]);
+
+  let sent = answer(&call(&root, "mail_send", "u60", lacking), morning()).await;
+
+  assert_eq!(sent_body(&asked, 1)["acceptMissingPictures"], json!(["lost@example.com"]));
+  assert_eq!(sent["structuredContent"]["state"], json!("waiting"), "{sent}");
+}
+
+#[tokio::test]
+async fn a_send_that_failed_says_what_to_do_next() {
+  let (_, root) = stand_ins("failed", Turn::Own).await;
+
+  for (id, why, next) in [
+    ("stopped", "the draft changed after it was read: body", "ask them again"),
+    ("lacking", LACKING, "acceptMissingPictures"),
+    ("unanswered", "the connection was closed", "only where they say so"),
+  ] {
+    let failed = answer(
+      &call(&root, "mail_send_read", "u60", json!({ "accountName": "box", "sendId": id })),
+      morning(),
+    )
+    .await;
+    let said = lines(&failed);
+
+    assert_eq!(failed["structuredContent"]["state"], json!("failed"));
+    assert!(said.contains(&format!("it failed: {why}")), "{said}");
+    assert!(said.contains(next), "{id}: {said}");
+  }
 }
 
 #[tokio::test]
@@ -1579,18 +1650,6 @@ async fn a_send_names_the_revision_that_was_read_and_says_what_changed() {
 
   assert!(why.contains("422 draft-changed") && why.contains("subject"), "{why}");
   assert!(why.contains("Next: read the draft again."), "{why}");
-
-  let failed = answer(
-    &call(&root, "mail_send_read", "u60", json!({ "accountName": "box", "sendId": "stopped" })),
-    morning(),
-  )
-  .await;
-
-  assert_eq!(failed["structuredContent"]["state"], json!("failed"));
-  assert!(
-    lines(&failed).contains("it failed: the draft changed after it was read: body"),
-    "{failed}"
-  );
 }
 
 #[tokio::test]

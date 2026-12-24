@@ -6573,7 +6573,7 @@
     },
     {
       "name": "mail_send",
-      "description": "Send a draft, only while it is still what the mail_draft_read of the given revision answered: it waits for the account's undo span, or until sendAt, and then goes; the answer's state is waiting.",
+      "description": "Send a draft, only while it is still what the mail_draft_read of the given revision answered and with no missing picture the person did not accept: it waits for the account's undo span, or until sendAt, and then goes; the answer's state is waiting.",
       "input": {
         "description": "A draft to send.",
         "type": "object",
@@ -6596,6 +6596,14 @@
             ],
             "format": "int64",
             "default": null
+          },
+          "acceptMissingPictures": {
+            "description": "The names in `missingPictures` the person was told of and said to send without. A picture is named here only\nonce they answered so; a missing one left out refuses the send.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
           }
         },
         "additionalProperties": false,

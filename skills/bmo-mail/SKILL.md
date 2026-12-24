@@ -46,8 +46,8 @@ message's `at`. The small lists page by `position`: ask again with `after` set t
    read as it was written, rather than in `body`: the signature and the quoted original stay as they are. A draft
    refused `no-lead-place` takes its whole `body` instead. A whole `body` keeps the pictures whose `cid:` addresses
    it keeps, as `bmo/mail_draft_read` with `html` true shows them. Where `missingPictures` in the answer holds a name
-   it did not hold before, that picture would go out broken: write it into the `body` again as a base64 `data:`
-   address in its `src`, or take it out, before the draft is sent. A name there from the start is the quote's own.
+   it did not hold before, write that picture into the `body` again as a base64 `data:` address in its `src`, or
+   take it out. A name there from the start is the quote's own. Any name left there refuses the send.
    `bmo/mail_draft_attach` puts a file on it from a `path` on the machine this call runs on, where the session's
    own files stand: the bytes go into the draft and never into an answer, and a file on the person's own PC is
    out of reach. That entry reads this machine only for a person the account service answers holds `editor` on
@@ -56,12 +56,14 @@ message's `at`. The small lists page by `position`: ask again with `after` set t
 4. `bmo/mail_draft_read` with `accountName` and the `draftId`: the draft whole, with its `text`, its
    `pictures` and its `revision`. Show the person the recipients, the subject, the attachments, the text and each
    picture with its size: every one listed goes out, also one the body hides. Where a line above the quote says
-   pictures were left out of it, tell them that too.
-5. `bmo/mail_send` sends a draft once the person says to, with the `revision` of the read you showed them. It
+   pictures were left out of it, tell them that too. Where `missingPictures` names any, tell them and ask whether to
+   send without them.
+5. `bmo/mail_send` sends a draft once the person says to, with the `revision` of the read you showed them, and with
+   the missing pictures they said to send without in `acceptMissingPictures`, never one they were not told of. It
    never goes at once: the send waits for the account's undo span, which `bmo/mail_send_cancel` takes back until
    it goes, and a `sendAt` already past is refused. Once it has gone it cannot be taken back.
 6. Soon after `sendAt` has passed, `bmo/mail_send_read` with the `sendId` says whether it went; where it failed,
-   tell the person why. A sent send is kept for a minute and a failed one for an hour, so a 404 here does not
+   tell the person why and take the step the answer names. A sent send is kept for a minute and a failed one for an hour, so a 404 here does not
    say it failed: read the draft. A draft that is gone went with the send, unless the person threw it away; one
    that still stands is not known to have gone. Say which, and never send it again on your own.
 
@@ -93,6 +95,9 @@ step to take. What they mean:
   again and take the new one. From `mail_send_read` it is a send no longer kept (「Writing a mailbox」, step 6).
 - `the mail service answered 422 draft-changed`: the draft changed after it was read. Read it again, show the
   person and ask again.
+- `the mail service answered 422 missing-pictures`: the body shows pictures the draft does not hold. Read it again
+  and tell the person which. Put them back or take them out, or, once they say to send it without them, name them in
+  `acceptMissingPictures`.
 - `the mail service answered 409 conflict`: a send already gone is not taken back. Say so.
 - `a send is never sent at once through this tool`: leave `sendAt` out, or give a moment still to come.
 - `there is no file to attach at ...` and `... past what one call carries`: the path holds no file, or one too
