@@ -435,8 +435,9 @@ labels; one more is refused 422 `too-many-labels`.
   the draft as it stands.
 - **The writes of one draft are made one after another:** a change, an attachment and a removal each wait for the one
   under way, so of two that name one `revision` at the same moment one is made and the other refused. No other draft
-  waits for them. One under way is finished though its caller goes away; one whose caller goes while it waits is
-  not made.
+  waits for them. One under way is finished though its caller goes away, and a mail server's fault that ends it is
+  written to the journal; one whose caller goes while it waits is not made. A stop of the service can still end one
+  midway.
 - **A draft's attachment** is `partId` (its part in the saved draft), `name`, `mediaType` and `size`. A change
   of `attachments` names the ones to keep by `partId`; a file is added by the attachments route. A file that
   would take the message past the size the submission server takes is refused 413 `too-large`.

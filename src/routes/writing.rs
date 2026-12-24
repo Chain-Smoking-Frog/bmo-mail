@@ -195,7 +195,8 @@ crate::route!(ReadDraft);
 
 /// The route's write of the draft `id` names, made once its turn comes and holding it until the write has ended.
 /// Begun, it is finished though the request goes away, on a task of its own: one stopped midway could leave two
-/// copies of the draft. A request gone before the turn came writes nothing.
+/// copies of the draft. The task itself writes a mail server's fault to the journal, since nobody may be left to
+/// answer. A request gone before the turn came writes nothing.
 async fn in_turn<Work, Done>(call: &mut Call, id: String, work: Work) -> Result<Response, Refused>
 where
   Work: FnOnce(MailContext, String) -> Done,
@@ -208,10 +209,11 @@ where
     tokio::spawn(async move {
       let _turn = turn;
 
-      write.await
+      write.await.map_err(Refused::from)
     })
     .await
     .map_err(MailFault::server)?
+    .map_err(MailFault::from)
   })
   .await
 }
