@@ -81,6 +81,13 @@
     "changedAt": {
       "type": "integer",
       "format": "int64"
+    },
+    "revision": {
+      "description": "What a send names to go only while the draft is as this answer has it; null in every answer but a\ndraft's own read.",
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [
