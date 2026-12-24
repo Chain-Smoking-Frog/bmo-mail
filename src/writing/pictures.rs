@@ -16,6 +16,8 @@ use crate::mail::Picture;
 
 /// How many bytes of its SHA-256 a picture is named by.
 const NAMED_BY: usize = 16;
+/// The right side of every picture's content id: a name reserved never to resolve, so it tells of no server.
+const ID_DOMAIN: &str = "inline.invalid";
 
 /// Pictures a quote had no room for: how many, and their bytes together.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -43,7 +45,7 @@ fn content_id(kind: &str, content: &[u8]) -> String {
 
   let hex: String = digest.finish().as_ref()[..NAMED_BY].iter().map(|byte| format!("{byte:02x}")).collect();
 
-  format!("picture.{hex}")
+  format!("picture.{hex}@{ID_DOMAIN}")
 }
 
 /// The one of `held` a content id names: the very id first, else the same without regard to case.

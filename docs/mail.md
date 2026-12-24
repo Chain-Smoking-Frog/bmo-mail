@@ -640,8 +640,9 @@ submission server, with its drafts kept in the store.
   pasted or dragged in, and capped at two megabytes each. A signature has no message to hang an
   attachment on, so nothing is uploaded for one.
 - **A saved draft and a mail sent carry each picture once,** as an inline part the markup names by its
-  content id, however often the markup shows it. The id is made from the picture's type and bytes, so it
-  is the same across every save. A draft's answer lists those pictures beside its body, and the bytes
+  content id, however often the markup shows it. The id is `picture.<hex>@inline.invalid`, its left side made
+  from the picture's type and bytes, so it is the same across every save, and its right side a reserved name
+  that tells of no server. A draft's answer lists those pictures beside its body, and the bytes
   come only where a read asks for them (`docs/api.md`, 「Writing」).
 - **Every message written is named at the sender's domain:** a draft, a message sent with its copy
   in the sent folder, and a read receipt each carry a message ID of random hex at the domain of the

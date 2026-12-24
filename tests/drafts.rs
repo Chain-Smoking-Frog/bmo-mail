@@ -301,13 +301,9 @@ fn shown(kind: &str, content: &str) -> String {
   format!("<img src=\"data:{kind};base64,{content}\">")
 }
 
-/// The HTML body of a draft written as `html` and the pictures it goes out with, read from the message built.
-fn built(html: &str) -> (String, Vec<Vec<u8>>) {
-  let mut draft = new_draft("tester@example.com", &settings());
-
-  draft.html = html.to_owned();
-
-  let raw = build_message(&draft, &[], Purpose::Send, None, 0).expect("the message is built");
+/// The HTML body of a draft and the pictures it goes out with, read from the message built.
+fn built(draft: &Draft) -> (String, Vec<Vec<u8>>) {
+  let raw = build_message(draft, &[], Purpose::Send, None, 0).expect("the message is built");
   let read = MessageParser::default().parse(&raw).expect("the message reads");
   let pictures = read
     .parts
@@ -325,12 +321,49 @@ fn a_picture_shown_many_times_goes_out_once() {
 
   // A parser that refuses markup it cannot be sure of refuses the second.
   for html in [format!("<select><xmp></xmp></select>{many}"), many.clone()] {
-    let (body, pictures) = built(&html);
+    let mut draft = new_draft("tester@example.com", &settings());
+
+    draft.html = html;
+
+    let (body, pictures) = built(&draft);
 
     assert_eq!(pictures, [b"picture bytes".to_vec(), b"other bytes".to_vec()]);
     assert!(!body.contains("data:"), "{body}");
     assert_eq!(body.matches("src=\"cid:").count(), 51, "{body}");
   }
+}
+
+#[test]
+fn a_picture_is_named_by_an_id_of_two_sides_and_an_id_of_one_side_still_opens_and_goes_out() {
+  let mut old = new_draft("tester@example.com", &settings());
+
+  old.html = "<img src=\"cid:one-side\">".to_owned();
+  old.pictures = vec![picture("one-side", b"picture bytes")];
+
+  let saved = build_message(&old, &[], Purpose::Draft, None, 0).expect("the draft is built");
+  let saved = String::from_utf8(saved).expect("the draft is text");
+  let read = MessageParser::default().parse(&saved).expect("the draft reads");
+  let given = read
+    .parts
+    .iter()
+    .find_map(|part| part.content_id())
+    .expect("the picture's part has an id");
+  let (left, right) = given.split_once('@').expect("the id has two sides");
+
+  assert!(!left.is_empty() && right == "inline.invalid", "{given}");
+
+  // The same draft as a version naming a picture by the left side alone saved it.
+  let saved = saved.replace(given, left);
+  let at = MailRef {
+    folder: "Drafts".to_owned(),
+    uid: 1,
+  };
+  let opened =
+    draft_of(saved.as_bytes(), &read_back(saved.as_bytes()), &at).expect("the saved draft opens");
+  let (body, pictures) = built(&opened);
+
+  assert_eq!(pictures, [b"picture bytes".to_vec()]);
+  assert_eq!(body, format!("<img src=\"cid:{given}\">"));
 }
 
 #[test]
