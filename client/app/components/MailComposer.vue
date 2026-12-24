@@ -69,6 +69,7 @@
 import { useBackClose } from "bmo-ui/app/domain/layers";
 import { mailFailure } from "../domain/mail-refusals";
 import { mailApi } from "../domain/mail-api";
+import { withPictureData, withPictureNames } from "../domain/mail-pictures";
 
 import type { Draft, DraftPatch, MailAccount, MailSend } from "../../shared/mail";
 import type { Ref } from "vue";
@@ -159,10 +160,17 @@ async function save(): Promise<void> {
     status.value = t("mail.status.saving");
 
     try {
-      const saved = await api.value.saveDraft(id, sent);
+      // A picture the last answer still held is named; one taken out and brought back goes as its bytes.
+      const held = draft.value?.id === id ? draft.value.pictures : [];
+      const saved = await api.value.saveDraft(id, { ...sent, body: withPictureNames(sent.body ?? "", held) });
 
-      // The parts of the copy now standing are what the next save keeps, whatever was written meanwhile.
-      if (draft.value?.id === id) draft.value = { ...draft.value, attachments: saved.attachments, changedAt: saved.changedAt };
+      // The parts and the pictures of the copy now standing are what the next save keeps, whatever was written
+      // meanwhile.
+      if (draft.value?.id === id) {
+        const pictures = held.filter((one) => saved.pictures.some((kept) => kept.contentId === one.contentId));
+
+        draft.value = { ...draft.value, pictures, attachments: saved.attachments, changedAt: saved.changedAt };
+      }
 
       savedText = text;
       status.value = t("mail.status.draft_saved");
@@ -201,8 +209,8 @@ async function start(next: Draft): Promise<void> {
     await close();
   }
 
-  draft.value = next;
-  savedText = snapshot(next);
+  draft.value = { ...next, body: withPictureData(next.body, next.pictures) };
+  savedText = snapshot(draft.value);
   status.value = "";
   failure.value = "";
   minimized.value = false;
@@ -290,8 +298,9 @@ async function switchFrom(address: string): Promise<void> {
     const moved = await write(() => mailApi(target.name).saveDraft(started.id, { ...patchOf(before), attachments: [] }));
 
     await write(() => mailApi(account.value).discardDraft(before.id)).catch(() => undefined);
-    draft.value = moved;
-    savedText = snapshot(moved);
+    // The body moved with its pictures' bytes, which the editor keeps.
+    draft.value = { ...moved, body: before.body, pictures: [] };
+    savedText = snapshot(draft.value);
     failure.value = before.attachments.length > 0 ? t("mail.message.attachments_left") : "";
   } catch (error) {
     failure.value = mailFailure(t, error, t("mail.error.draft_failed"));

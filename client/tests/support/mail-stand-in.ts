@@ -263,6 +263,11 @@ function renumber(rules: MailRule[]): MailRule[] {
 
 type Answer = { status: number; body?: unknown };
 
+// A draft as the service answers it: its pictures' bytes come only with the read that asks for them.
+function answered(draft: Draft, pictureData: boolean): Draft {
+  return pictureData ? draft : { ...draft, pictures: draft.pictures.map((one) => ({ ...one, content: null })) };
+}
+
 // What the stand-in answers one call, by its method, its path past the relay's `/mail` and its query.
 function answer(state: StandIn, method: string, path: string, query: URLSearchParams, sent: unknown): Answer | null {
   const parts = path.split("/").filter((part) => part !== "").map(decodeURIComponent);
@@ -312,7 +317,7 @@ function answer(state: StandIn, method: string, path: string, query: URLSearchPa
 
     state.drafts.push(draft);
 
-    return { status: 200, body: draft };
+    return { status: 200, body: answered(draft, false) };
   }
 
   if ((method === "PATCH" || method === "GET") && what === "drafts" && id !== undefined) {
@@ -320,9 +325,12 @@ function answer(state: StandIn, method: string, path: string, query: URLSearchPa
 
     if (found === undefined) return { status: 404, body: { code: "not-found", error: "No such draft." } };
 
-    Object.assign(found, method === "PATCH" ? (sent as DraftPatch) : {});
+    if (method === "PATCH") {
+      Object.assign(found, sent as DraftPatch);
+      found.pictures = found.pictures.filter((one) => found.body.includes(`cid:${one.contentId}`));
+    }
 
-    return { status: 200, body: found };
+    return { status: 200, body: answered(found, method === "GET" && query.get("pictureData") === "true") };
   }
 
   if (method === "GET" && what === "messages" && id === undefined) {

@@ -193,6 +193,9 @@ export function mailApi(account: string) {
     return answer ?? null;
   }
 
+  // A draft whole, with the bytes of the pictures its body names.
+  const openDraft = (id: string) => $fetch<Draft>(at(`/drafts/${segment(id)}`), { query: { pictureData: true } });
+
   return {
     folders: () => items<MailFolder>("/folders"),
     labels: () => items<MailLabel>("/labels"),
@@ -240,10 +243,14 @@ export function mailApi(account: string) {
     },
     removeSpamSender: (address: string) => remove(`/spam-senders/${segment(address)}`),
     addresses: (q: string) => items<MailAddress>("/addresses", { q }),
-    // A draft started: new, a reply to the message, to all of its recipients, or a forward of it.
-    startDraft: (kind: "new" | "reply" | "reply-all" | "forward", message?: MailMessage) =>
-      body<Draft>("POST", "/drafts", kind === "new" || message === undefined ? {} : kind === "forward" ? { forward: message.id } : { replyTo: message.id, replyAll: kind === "reply-all" }),
-    openDraft: (id: string) => $fetch<Draft>(at(`/drafts/${segment(id)}`)),
+    // A draft started: new, a reply to the message, to all of its recipients, or a forward of it. The answer to a
+    // start holds no picture's bytes, so a draft with pictures is read once more.
+    startDraft: async (kind: "new" | "reply" | "reply-all" | "forward", message?: MailMessage) => {
+      const started = await body<Draft>("POST", "/drafts", kind === "new" || message === undefined ? {} : kind === "forward" ? { forward: message.id } : { replyTo: message.id, replyAll: kind === "reply-all" });
+
+      return started.pictures.some((one) => one.contentId) ? openDraft(started.id) : started;
+    },
+    openDraft,
     saveDraft: (id: string, patch: DraftPatch) => body<Draft>("PATCH", `/drafts/${segment(id)}`, patch),
     attach: async (id: string, file: File) =>
       body<Draft>("POST", `/drafts/${segment(id)}/attachments`, { name: file.name, mediaType: file.type === "" ? "application/octet-stream" : file.type, content: await readAsBase64(file) }),

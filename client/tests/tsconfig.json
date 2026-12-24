@@ -1,6 +1,6 @@
 {
-  // The browser tests and what supports them, typechecked on their own: the host they stand the screen in is a
-  // Nuxt project, typed by its own preparation, and stands outside.
+  // The browser tests, what supports them and the tests that need no browser, typechecked on their own: the host
+  // the browser tests stand the screen in is a Nuxt project, typed by its own preparation, and stands outside.
   "compilerOptions": {
     "target": "ES2022",
     "module": "ESNext",
@@ -12,5 +12,5 @@
     "noEmit": true,
     "types": ["bun"]
   },
-  "include": ["browser/**/*.ts", "support/**/*.ts"]
+  "include": ["browser/**/*.ts", "domain/**/*.ts", "support/**/*.ts"]
 }

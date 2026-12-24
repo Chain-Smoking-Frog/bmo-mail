@@ -310,13 +310,14 @@ test("a recipient field makes addresses of what is typed, pasted or found, and B
 }, drivingBound(1));
 
 test("text written in a reply is saved in the place for it, the signature and the quoted picture under it", async () => {
-  const picture = `data:image/png;base64,${btoa("picture bytes")}`;
+  const content = btoa("picture bytes");
   const state = standIn();
 
   state.starting = {
     kind: "reply",
     subject: "Re: First note",
-    body: `<div data-lead><p></p></div><p>-- </p><p>The signature</p><p>Someone wrote:</p><blockquote><p>The question</p><img src="${picture}"></blockquote>`,
+    body: `<div data-lead><p></p></div><p>-- </p><p>The signature</p><p>Someone wrote:</p><blockquote><p>The question</p><img src="cid:picture.1"></blockquote>`,
+    pictures: [{ contentId: "picture.1", name: "image1.png", mediaType: "image/png", size: 13, content }],
   };
 
   await onScreen(state, WIDE, async (page) => {
@@ -328,6 +329,7 @@ test("text written in a reply is saved in the place for it, the signature and th
     const place = page.locator(".ProseMirror [data-lead] p").first();
 
     await place.waitFor();
+    expect(await page.locator(".ProseMirror blockquote img").getAttribute("src")).toBe(`data:image/png;base64,${content}`);
     // Past the moment the composer takes the editor's own rewrite of the draft as its settling, not as writing.
     await page.clock.fastForward(2_000);
     await place.click();
@@ -340,7 +342,8 @@ test("text written in a reply is saved in the place for it, the signature and th
 
     expect(lead).toMatch(/^<div data-lead=""><p[^>]*>An answer<\/p>$/);
     expect(below).toMatch(/The signature.*<blockquote>.*The question/);
-    expect(below).toContain(picture);
+    expect(below).toContain('src="cid:picture.1"');
+    expect(below).not.toContain("data:");
   });
 }, drivingBound(2));
 
