@@ -458,8 +458,8 @@ labels; one more is refused 422 `too-many-labels`.
 - **A send that names a `revision`** is compared with the draft before it waits and again as it goes. A
   draft that changed is refused 422 `draft-changed`, the error naming what changed among `recipients`,
   `subject`, `body` and `attachments`; a change made during the wait ends the send `failed` with that
-  sentence, and the draft stays. A string no read answers is refused 400 `bad-request`. A send without one,
-  as a person makes it on the screen, sends the draft as it stands when it goes.
+  sentence, and the draft stays. A string no read answers is refused 400 `bad-request`. A send without one
+  sends the draft as it stands when it goes.
 - **A send of a draft with missing pictures** is refused 422 `missing-pictures`, the error naming each one, unless
   `acceptMissingPictures` holds its name as `missingPictures` answers it: a person who was told of it said to send
   without it. The draft is looked at before the send waits and again as it goes, whether or not the send names a
