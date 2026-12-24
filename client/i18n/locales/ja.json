@@ -326,6 +326,7 @@
       "changed_parts": "変更された項目: {parts}",
       "choose_mail": "メールを選択してください。",
       "deleted": "完全に削除しました。",
+      "draft_not_opened": "下書きにあります。作成中のメールを閉じてから開いてください。",
       "images_hidden": "外部画像は非表示になっています。",
       "kept_in_drafts": "下書きに残っています。\n{reason}",
       "marked_read": "{n} 件を既読にしました。",

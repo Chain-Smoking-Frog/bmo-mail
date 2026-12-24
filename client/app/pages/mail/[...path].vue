@@ -269,7 +269,7 @@ const showImages = computed(() => settings.value?.showImages === true);
 const threadsRead = new Map<string, MailMessage[]>();
 
 const list = useTemplateRef<{ focusSearch: () => void }>("list");
-const composer = useTemplateRef<{ start: (read: () => Promise<import("#shared/mail").Draft>) => Promise<void> }>("composer");
+const composer = useTemplateRef<{ start: (read: () => Promise<import("#shared/mail").Draft>) => Promise<boolean> }>("composer");
 const sides = useTemplateRef<{ panelsRef: Array<{ collapse: () => void; expand: () => void }> }>("sides");
 
 const { segments, place, query, pageNumber, before, unreadOnly, keepCursor, forgetCursors, go, backToList, goToPage, search, onlyUnread } = useMailPlace(accounts, nextBefore);

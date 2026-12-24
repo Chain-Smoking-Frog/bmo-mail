@@ -326,6 +326,7 @@
       "changed_parts": "변경된 항목: {parts}",
       "choose_mail": "메일을 선택하세요.",
       "deleted": "영구 삭제했습니다.",
+      "draft_not_opened": "임시보관함에 있습니다. 작성 중인 메일을 닫고 열어 주세요.",
       "images_hidden": "외부 이미지가 숨겨져 있습니다.",
       "kept_in_drafts": "임시보관함에 남아 있습니다.\n{reason}",
       "marked_read": "{n}통을 읽음으로 표시했습니다.",

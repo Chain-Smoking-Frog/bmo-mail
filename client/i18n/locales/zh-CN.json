@@ -326,6 +326,7 @@
       "changed_parts": "更改的项目：{parts}",
       "choose_mail": "请选择一封邮件。",
       "deleted": "已永久删除。",
+      "draft_not_opened": "邮件在草稿箱中。请先关闭正在写的邮件，再打开它。",
       "images_hidden": "外部图片已隐藏。",
       "kept_in_drafts": "邮件仍保留在草稿箱中。\n{reason}",
       "marked_read": "已将 {n} 封邮件标为已读。",

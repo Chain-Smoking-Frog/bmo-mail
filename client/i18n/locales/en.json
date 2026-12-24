@@ -326,6 +326,7 @@
       "changed_parts": "Changed: {parts}",
       "choose_mail": "Select a message.",
       "deleted": "Deleted forever.",
+      "draft_not_opened": "It's in Drafts. Close the message you're writing to open it.",
       "images_hidden": "External images are hidden.",
       "kept_in_drafts": "It's still in Drafts.\n{reason}",
       "marked_read": "Marked {n} as read.",

@@ -12,9 +12,10 @@ const ASK_AFTER_MS = 2_000;
 const SETTLED_IN_COMPOSER = ["missing-pictures", "draft-changed"];
 
 // A send on its way (docs/mail.md, 「Writing」): the undo button that takes it back while it waits, and what
-// became of it once it has gone. `reopen` puts the draft it is given to read back in the composer; `settled` is
-// told the account whose send has had its time.
-export function useMailSending(reopen: (read: () => Promise<Draft>) => Promise<void> | undefined, settled: (account: string) => void) {
+// became of it once it has gone. `reopen` puts the draft it is given to read back in the composer and answers whether
+// it did, since a composer that stays open leaves no place for it; `settled` is told the account whose send has had
+// its time.
+export function useMailSending(reopen: (read: () => Promise<Draft>) => Promise<boolean> | undefined, settled: (account: string) => void) {
   const { t } = useI18n();
   const island = useIsland(t);
 
@@ -23,6 +24,14 @@ export function useMailSending(reopen: (read: () => Promise<Draft>) => Promise<v
     const sender = mailApi(account);
     const waiting = Math.max(0, send.sendAt - Date.now());
     let cancelled = false;
+
+    async function openDraft(): Promise<void> {
+      try {
+        if (!(await reopen(() => sender.openDraft(send.draftId)))) island.say({ title: t("mail.message.draft_not_opened") });
+      } catch (error) {
+        island.fail(error, t("mail.error.draft_open_failed"));
+      }
+    }
 
     island.say({
       title: t("mail.status.sending"),
@@ -34,7 +43,6 @@ export function useMailSending(reopen: (read: () => Promise<Draft>) => Promise<v
             try {
               await sender.cancelSend(send.id);
               cancelled = true;
-              await reopen(() => sender.openDraft(send.draftId));
             } catch (error) {
               if (refusalCode(error) === "conflict") {
                 island.say({ title: t("mail.status.already_sent") });
@@ -43,7 +51,11 @@ export function useMailSending(reopen: (read: () => Promise<Draft>) => Promise<v
               }
 
               island.fail(error, t("mail.error.cancel_send_failed"));
+
+              return;
             }
+
+            await openDraft();
           }
         }
       ]
@@ -63,13 +75,7 @@ export function useMailSending(reopen: (read: () => Promise<Draft>) => Promise<v
               actions: [
                 {
                   label: t("mail.action.open_draft"),
-                  press: async () => {
-                    try {
-                      await reopen(() => sender.openDraft(send.draftId));
-                    } catch (error) {
-                      island.fail(error, t("mail.error.draft_open_failed"));
-                    }
-                  }
+                  press: openDraft
                 }
               ]
             }

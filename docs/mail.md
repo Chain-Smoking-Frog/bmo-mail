@@ -698,7 +698,8 @@ submission server, with its drafts kept in the store.
 - **Sending** saves what was written since the last save, and nothing where nothing was. The mail waits for a
   save still under way and does not go where one failed. Then the send waits in the service for the account's
   undo span, ten seconds until the settings say otherwise, while a notice on the island offers undo send for
-  exactly that long. Taking it back reopens the draft. A send that failed is said with why, in the screen's own
+  exactly that long. Taking it back reopens the draft; where a composer stays open in its place, the island says the
+  draft is in drafts. A send that failed is said with why, in the screen's own
   words; one that failed because the draft changed or lacks a picture stands on the island until it is pressed,
   and offers to open the draft. A send still on its way as its time comes is asked after again until it has gone
   or failed. After the wait the service sends it over submission, appends the copy to the sent folder read where

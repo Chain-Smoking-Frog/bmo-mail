@@ -325,10 +325,10 @@ function show(read: Draft): void {
 }
 
 // Opens the composer on a draft the service holds or starts, read once the one already open is saved, as one
-// composer stands at a time; where that one stays open, nothing is read or started.
-async function start(read: () => Promise<Draft>): Promise<void> {
+// composer stands at a time; where that one stays open, nothing is read or started. Answers whether it opened.
+async function start(read: () => Promise<Draft>): Promise<boolean> {
   if (open.value) await close();
-  if (open.value) return;
+  if (open.value) return false;
 
   await writing;
 
@@ -336,6 +336,8 @@ async function start(read: () => Promise<Draft>): Promise<void> {
   minimized.value = false;
   maximized.value = false;
   open.value = true;
+
+  return true;
 }
 
 // Every way out of the composer. What is written on a draft changed elsewhere is on this screen alone, so the
