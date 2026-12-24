@@ -167,7 +167,7 @@
       "no-recipients": "Add at least one recipient.",
       "no-route": "The mail service doesn't handle this request.",
       "not_sent": "Couldn't send.",
-      "send_unanswered": "No answer came, so the message may have been sent. Check your sent mail.",
+      "send_unanswered": "No answer came, so the message may have been sent. Check your sent mail or Drafts: if it's no longer in Drafts, it was sent.",
       "not_spam_failed": "Couldn't move to the inbox.",
       "not-found": "Not found.",
       "not-offered": "This account can't do that.",

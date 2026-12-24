@@ -698,9 +698,18 @@ submission server, with its drafts kept in the store.
   composer tells from a person's change by the change and not by when it came. So a draft nobody touched is not saved,
   and what is written the moment a draft is on the screen is.
 - **Nothing is written where it would be lost.** While the mail is being sent, the composer closes or a changed draft
-  is read in its place, nothing in the composer can be written or pressed, and no key reaches the page behind but Esc.
-  Each of these ends, failed after a minute without an answer, longer where much is sent, and the focus is back where
-  the person was writing. A send that got no answer may have gone, and the composer says so.
+  is read in its place, nothing in the form can be written or pressed, and no key reaches the page behind but Esc.
+  Each call these make fails where its answer has not come whole within a minute, longer where much is sent, so each
+  of them ends, and the focus is back where the person was writing. A send that got no answer may have gone, and the
+  composer says so, and that a draft no longer in drafts has.
+- **One composer stands at a time.** A draft opened or started takes the place of what is being written once that is
+  saved, written before the draft was asked for or while it was read; where it cannot be saved, what is written stays
+  and the draft, where one was started, stands in drafts. On a desktop the focus goes with it, so no key still being
+  typed is taken for a shortcut of the page.
+- **A composer closed while its mail or a file is on its way** closes once that has gone, and stays, saying why, where
+  it failed.
+- **A mail goes from the account that is chosen.** While its draft moves to another account it cannot be sent, and
+  where the move fails it stays in the account it was in, unsent.
 - **A composer holding writing that could not be saved does not close,** whatever kept the save from being made, and
   says why. Discarding the draft closes it: at once where nothing is unsaved, and otherwise once the draft is gone,
   as one deleted elsewhere already is. Where it could not be deleted, the composer closes only as the person says so,
