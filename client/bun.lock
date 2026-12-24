@@ -9,6 +9,7 @@
         "@tiptap/extension-table": "3.32.0",
         "@tiptap/extension-text-align": "3.32.0",
         "@tiptap/extension-text-style": "3.32.0",
+        "@tiptap/pm": "3.32.0",
         "@tiptap/vue-3": "3.32.0",
         "bmo-text": "file:vendor/bmo-text-0.0.0-07f90b5.tgz",
         "dompurify": "3.4.8",

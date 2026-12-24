@@ -2,7 +2,7 @@
 // 「Writing」 and 「Filters and spam」), driven in Chromium against a stand-in of the service on one standing
 // screen: servers and an account added and a server in use not removed, mail moved and labelled by the toolbar
 // and by dragging, a rule's place in the order, changed settings asked about before they close, the recipient
-// fields, and an account that moves no mail moving none.
+// fields, a reply's new text kept apart from its quote, and an account that moves no mail moving none.
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
@@ -308,6 +308,41 @@ test("a recipient field makes addresses of what is typed, pasted or found, and B
     await chipsAre();
   });
 }, drivingBound(1));
+
+test("text written in a reply is saved in the place for it, the signature and the quoted picture under it", async () => {
+  const picture = `data:image/png;base64,${btoa("picture bytes")}`;
+  const state = standIn();
+
+  state.starting = {
+    kind: "reply",
+    subject: "Re: First note",
+    body: `<div data-lead><p></p></div><p>-- </p><p>The signature</p><p>Someone wrote:</p><blockquote><p>The question</p><img src="${picture}"></blockquote>`,
+  };
+
+  await onScreen(state, WIDE, async (page) => {
+    await page.clock.install();
+    await visit(page, "inbox");
+    await rows(page).first().click();
+    await page.locator(`button[aria-label="${words.mail.action.reply}"]`).first().click();
+
+    const place = page.locator(".ProseMirror [data-lead] p").first();
+
+    await place.waitFor();
+    // Past the moment the composer takes the editor's own rewrite of the draft as its settling, not as writing.
+    await page.clock.fastForward(2_000);
+    await place.click();
+    await page.keyboard.press("Backspace");
+    await page.keyboard.type("An answer");
+    await page.keyboard.press("Escape");
+    await saved(() => state.drafts[0]?.body.includes("An answer") === true);
+
+    const [lead, below] = state.drafts[0]!.body.split("</div>");
+
+    expect(lead).toMatch(/^<div data-lead=""><p[^>]*>An answer<\/p>$/);
+    expect(below).toMatch(/The signature.*<blockquote>.*The question/);
+    expect(below).toContain(picture);
+  });
+}, drivingBound(2));
 
 test("an account that moves no mail has none moved by the `#` key or by a row dragged onto a folder", async () => {
   const state = standIn();

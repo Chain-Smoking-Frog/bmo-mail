@@ -92,6 +92,7 @@ import { Color, TextStyle } from "@tiptap/extension-text-style";
 import { barGathers, useBarRoom } from "bmo-ui/app/domain/actionbar";
 
 import { editorToolbar, GATHERED_ACTIONS, gatheredToolbar, imageIn, MailImageError, readImageData } from "../domain/mail-editor";
+import { LeadPlace } from "../domain/mail-lead";
 
 import type { Editor } from "@tiptap/vue-3";
 import type { DropdownMenuItem, EditorToolbarItem } from "@nuxt/ui";
@@ -138,6 +139,7 @@ const extensions = [
   TextStyle,
   Color,
   TextAlign.configure({ types: ["heading", "paragraph"] }),
+  LeadPlace.configure({ placeholder: props.placeholder }),
 ];
 
 // A picture is carried in the markup as its own bytes, so the editor reads and keeps one written as a

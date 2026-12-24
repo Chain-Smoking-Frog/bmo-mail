@@ -27,8 +27,8 @@ import type {
 // reaches — a company's incoming and outgoing server the account stands on and the platform's outgoing one — with
 // the servers of the owner's own added, changed and removed, the connection tests asked and the accounts added on
 // them. It keeps what the screen changes, so a page loaded again reads what an earlier one saved, and it answers
-// only the routes the list, the nav, the settings, the composer and the accounts ask; any other is answered 404
-// and counted, so a test sees a route the screen began asking that the stand-in does not hold.
+// only the routes the list, a conversation, the nav, the settings, the composer and the accounts ask; any other is
+// answered 404 and counted, so a test sees a route the screen began asking that the stand-in does not hold.
 
 export const ACCOUNT = "box";
 
@@ -60,6 +60,8 @@ export interface StandIn {
   // The addresses the service knows, found by the words typed.
   known: MailAddress[];
   drafts: Draft[];
+  // What a draft the screen starts holds beside a new message's empty fields, as a reply or a forward does.
+  starting: Partial<Draft>;
   // The owner's accounts, the one above first.
   accounts: MailAccount[];
   // The servers the owner reaches, in the order the service answers them.
@@ -109,6 +111,7 @@ export function standIn(): StandIn {
     folders: ["Projects"],
     known: [],
     drafts: [],
+    starting: {},
     accounts: [{ ...ACCOUNT_BODY }],
     servers: [
       server(1, "imap", "imap.example.com", 993, "tls", COMPANY_HOLDER, 4),
@@ -303,6 +306,7 @@ function answer(state: StandIn, method: string, path: string, query: URLSearchPa
       receiptRequested: false,
       references: [],
       changedAt: Date.UTC(2026, 10, 1, 9),
+      ...state.starting,
     };
 
     state.drafts.push(draft);
@@ -326,6 +330,12 @@ function answer(state: StandIn, method: string, path: string, query: URLSearchPa
     const items = state.messages.filter((one) => (labelId !== null ? one.labelIds.includes(labelId) : one.folderName === (folderName ?? "INBOX")));
 
     return { status: 200, body: page(items) };
+  }
+
+  if (method === "GET" && what === "threads" && id !== undefined) {
+    const messages = state.messages.filter((one) => one.threadId === id);
+
+    return { status: 200, body: { id, accountName: ACCOUNT, subject: messages[0]?.subject ?? "", messages } };
   }
 
   if (method === "PATCH" && what === "messages" && id !== undefined) {

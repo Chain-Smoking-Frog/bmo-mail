@@ -654,7 +654,9 @@ submission server, with its drafts kept in the store.
   attachments, and marks it `$Forwarded`. Both carry the pictures the original's HTML body shows by
   content id, so the saved draft and the mail sent hold them as inline parts, and both open with a
   place for the new text above the signature, which a change's `lead` fills alone, the signature and
-  the original left as they stand (`docs/api.md`, 「Writing」).
+  the original left as they stand (`docs/api.md`, 「Writing」). The screen's editor holds that place as
+  a block of its own, so a draft saved from the screen keeps it; one whose block was deleted, or whose
+  body was written whole without it, has none.
 - **A draft stands on the server from its start.** Opening the composer starts the draft, saved in
   the drafts folder at once under a `Message-ID` it keeps across every save, so the composer, a
   harness and any other client name the same draft by it. A POP3 account's drafts folder is the
