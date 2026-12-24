@@ -133,7 +133,7 @@
       "delete_failed": "영구 삭제하지 못했습니다.",
       "draft_failed": "임시보관하지 못했습니다.",
       "draft_open_failed": "임시보관 메일을 열지 못했습니다.",
-      "draft-changed": "읽은 뒤에 임시보관 메일이 바뀌어 보내지 않았습니다.",
+      "draft-changed": "읽은 뒤에 임시보관 메일이 변경되었습니다.",
       "draft-not-placed": "메일 서버에서 임시보관함을 확인할 수 없습니다.",
       "editor_failed": "편집기를 불러오지 못했습니다.",
       "failed": "메일 서비스에서 오류가 났습니다.",

@@ -72,11 +72,12 @@ Send only what the person asked to be sent, to the recipients they named.
 ## Refusals
 
 A refusal is a tool error whose text is JSON: `status`, `code` and `error`, the service's sentence; a refusal of
-what the owner may not do also carries `whoMay`, who may do it, and `next`, the step to take instead.
+what the owner may not do also carries `whoMay`, who may do it. `next`, where there is one, is the step to take
+instead.
 
 | `code` | What to do |
 |---|---|
-| `not-found` | The name or id names nothing, often an id from before a move. List again (`mail_messages`, `mail_folders`, `mail_labels`) and use the new id. |
+| `not-found` | The name or id names nothing, often an id from before a move. List again (`mail_messages`, `mail_folders`, `mail_labels`) and use the new id. From `mail_send_read` it is a send no longer kept: see step 5 of "Writing and sending". |
 | `bad-request` | The arguments are not the tool's shape, or `mail_update` names nothing to change or one flag or label both to add and to take off; fix what `error` names and call again. |
 | `flag-not-settable` | Drop that flag and use only the flags listed under "Changing a message"; a label goes in `addLabelIds` or `removeLabelIds`. |
 | `unknown-label` | Take a `labelId` from `mail_labels`. |
