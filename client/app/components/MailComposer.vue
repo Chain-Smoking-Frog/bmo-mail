@@ -5,7 +5,7 @@
        stops and again when it closes; the Send button sends it, and it waits out the undo span while the
        page offers to take it back. A draft another client changed meanwhile is neither saved over nor sent
        until the person says which of the two stands. -->
-  <UDrawer v-if="props.narrow" :open="open" :ui="{ content: 'h-[100dvh]', container: 'flex min-h-0 flex-1 flex-col p-0 gap-0 overflow-hidden', header: 'w-full', body: 'flex min-h-0 flex-1 flex-col' }" handle-only :content="HELD_OPEN" @update:open="onOpen">
+  <UDrawer v-if="props.narrow" :key="drawn" :open="open" :ui="{ content: 'h-[100dvh]', container: 'flex min-h-0 flex-1 flex-col p-0 gap-0 overflow-hidden', header: 'w-full', body: 'flex min-h-0 flex-1 flex-col' }" handle-only :content="HELD_OPEN" @release="onRelease" @update:open="onOpen">
     <template #header>
       <div class="flex w-full items-center gap-2 border-b border-default px-4 py-3">
         <h2 class="min-w-0 flex-1 truncate text-lg font-semibold">{{ title }}</h2>
@@ -100,6 +100,10 @@ const SAVE_AFTER_MS = 3_000;
 const HELD_OPEN = { onInteractOutside: (event: Event) => event.preventDefault() };
 
 const open = ref(false);
+// The drawer goes as it is dragged shut, whatever `open` holds, and comes back only as one drawn anew: this counts
+// the drawings.
+const drawn = ref(0);
+let draggedShut = false;
 const minimized = ref(false);
 const maximized = ref(false);
 const draft = ref<Draft | null>(null) as Ref<Draft>;
@@ -332,12 +336,19 @@ async function close(): Promise<void> {
 
   if ((await save()) === "changed") {
     minimized.value = false;
+    if (draggedShut) drawn.value += 1;
     await nextTick();
   } else {
     open.value = false;
   }
 
+  draggedShut = false;
   closing.value = false;
+}
+
+// The drawer's grabber let go: the drawer stands, or goes and says so through its open state next.
+function onRelease(standing: boolean): void {
+  draggedShut = !standing;
 }
 
 function onOpen(standing: boolean): void {

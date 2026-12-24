@@ -589,6 +589,35 @@ test("writing not yet saved outlives a change elsewhere, and is sent with the fi
   });
 }, drivingBound(2));
 
+test("a phone's drawer dragged shut comes back where a change elsewhere keeps the writing from being saved", async () => {
+  const state = standIn();
+
+  state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+
+  await onScreen(state, PHONE, async (page) => {
+    await (await reply(page)).click();
+    await page.keyboard.type("An answer");
+    changeElsewhere(state);
+
+    const grabber = page.locator("[data-vaul-handle]");
+    const place = await grabber.boundingBox();
+
+    await carry(page, grabber, sendButton(page));
+    await page.getByText(words.mail.message.changed_elsewhere).waitFor();
+    // Past the drawer's own leaving, which would have it off the page by now.
+    await page.clock.fastForward(2_000);
+    await page.getByRole("button", { name: words.mail.action.keep_written, exact: true }).click();
+    await page.getByText("plan.txt").waitFor();
+    expect(await page.locator(".ProseMirror [data-lead]").textContent()).toContain("An answer");
+    expect(await grabber.boundingBox()).toEqual(place);
+
+    // With nothing left to keep it, the same drag closes it.
+    await carry(page, grabber, sendButton(page));
+    await sendButton(page).waitFor({ state: "detached" });
+    expect(state.drafts[0]!.body).toContain("An answer");
+  });
+}, drivingBound(2));
+
 test("a mail nobody else touched goes at one press, saved only where something was written", async () => {
   const untouched = standIn();
   const written = standIn();
