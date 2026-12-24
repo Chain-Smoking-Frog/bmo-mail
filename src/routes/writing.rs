@@ -1,6 +1,7 @@
 //! Writing (`docs/api.md`, 「Writing」): the addresses to complete from, drafts saved on the server, files
 //! attached to them, sends that wait out the undo span, and read receipts.
 
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use axum::http::{Method, StatusCode};
@@ -11,7 +12,7 @@ use base64::engine::general_purpose::STANDARD;
 use crate::account_settings::read_settings;
 use crate::fault::MailFault;
 use crate::http::{Answer, Call, Guard, Operation, Refused, Route, answer, inline, nothing, schema};
-use crate::mail::{AttachmentRef, MailAddress};
+use crate::mail::{AttachmentRef, MailAddress, MailMessage, MailRef};
 use crate::members::address_of;
 use crate::routes::requests::{MailContext, address_shaped, message_at, one_line, with_account};
 use crate::wire::{
@@ -19,7 +20,7 @@ use crate::wire::{
   Receipt, Send,
 };
 use crate::writing::addresses::suggest_addresses;
-use crate::writing::compose::{forward_draft, new_draft, reply_draft, with_lead};
+use crate::writing::compose::{data_images, forward_draft, new_draft, reply_draft, with_lead};
 use crate::writing::drafts::member;
 use crate::writing::revision::DraftRevision;
 use crate::writing::send::{SEND_CHANGED, forget_later, queue_send};
@@ -88,12 +89,57 @@ fn recipients(list: &[Mailbox]) -> Result<Vec<MailAddress>, Refused> {
     .collect()
 }
 
-/// The message a draft's start names, read with its bodies; a 422 where the account holds none.
-async fn original(mail: &MailContext, id: &str) -> Result<crate::mail::MailMessage, MailFault> {
+/// A message's HTML body with each picture it shows by content id carried as its own bytes, read from the inline
+/// part of that id. A picture no inline part answers is left as it stands.
+async fn with_pictures(
+  mail: &MailContext,
+  at: &MailRef,
+  message: &MailMessage,
+  html: &str,
+) -> Result<String, MailFault> {
+  let shown = RefCell::new(Vec::<String>::new());
+
+  data_images(html, |cid| {
+    shown.borrow_mut().push(cid.to_owned());
+    None
+  });
+
+  let shown = shown.into_inner();
+  let mut pictures: Vec<(&str, &str, Vec<u8>)> = Vec::new();
+
+  for part in &message.inline {
+    let Some(cid) = part.cid.as_deref().filter(|cid| shown.iter().any(|one| one == cid)) else {
+      continue;
+    };
+
+    if let Some((opened, _)) = mail.mailbox.part(at, &part.part).await?
+      && !opened.bytes.is_empty()
+    {
+      pictures.push((cid, &part.kind, opened.bytes));
+    }
+  }
+
+  Ok(data_images(html, |cid| {
+    pictures
+      .iter()
+      .find(|(named, ..)| *named == cid)
+      .map(|(_, kind, bytes)| ((*kind).to_owned(), bytes.clone()))
+  }))
+}
+
+/// The message a draft's start names, read with its bodies and the pictures its HTML body shows; a 422 where the
+/// account holds none.
+async fn original(mail: &MailContext, id: &str) -> Result<MailMessage, MailFault> {
   let unknown = || Refused::rule("unknown-message", "the account holds no message of that id");
   let at = message_at(id).map_err(|_| unknown())?;
 
-  mail.mailbox.message(&at).await?.ok_or_else(|| unknown().into())
+  let mut message = mail.mailbox.message(&at).await?.ok_or_else(unknown)?;
+
+  if let Some(html) = message.html.take() {
+    message.html = Some(with_pictures(mail, &at, &message, &html).await?);
+  }
+
+  Ok(message)
 }
 
 /// `POST /accounts/{accountName}/drafts`: a draft started, saved in the drafts folder at once.

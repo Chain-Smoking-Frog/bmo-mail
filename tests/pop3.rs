@@ -24,6 +24,8 @@ use bmo_mail::wire::{
   RuleMatching, Security, Send, SendState,
 };
 use bmo_mail::wording::Wording;
+use bmo_mail::writing::revision::DraftRevision;
+use mail_parser::{MessageParser, MimeHeaders};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -49,6 +51,20 @@ const ATTACHED: &str = "Received: from relay.example.com by mx.example.com; Wed,
                         --cut\r\nContent-Type: text/plain; name=\"notes.txt\"\r\n\
                         Content-Disposition: attachment; filename=\"notes.txt\"\r\n\
                         Content-Transfer-Encoding: base64\r\n\r\naGVsbG8gZmlsZQ==\r\n--cut--\r\n";
+
+/// The bytes of the picture [`PICTURED`] holds, in base64.
+const PICTURE: &str = "cGljdHVyZSBieXRlcw==";
+
+/// A message whose HTML shows two pictures by content id and holds the part of one alone.
+const PICTURED: &str = "Received: from relay.example.com by mx.example.com; Fri, 30 Oct 2026 09:00:00 +0900\r\n\
+                        From: Someone <someone@example.com>\r\nTo: box@example.com\r\nSubject: Pictured\r\n\
+                        Message-ID: <pictured@example.com>\r\nDate: Fri, 30 Oct 2026 08:59:00 +0900\r\n\
+                        MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=\"cut\"\r\n\r\n\
+                        --cut\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
+                        <p>The chart</p><img src=\"cid:chart@example.com\"><img src=\"cid:lost@example.com\">\r\n\
+                        --cut\r\nContent-Type: image/png\r\nContent-ID: <chart@example.com>\r\n\
+                        Content-Disposition: inline\r\nContent-Transfer-Encoding: base64\r\n\r\n\
+                        cGljdHVyZSBieXRlcw==\r\n--cut--\r\n";
 
 const FRESH: &str = "Received: from relay.example.com by mx.example.com; Thu, 29 Oct 2026 10:00:00 +0900\r\n\
                      From: Someone <someone@example.com>\r\nTo: box@example.com\r\nSubject: Fresh\r\n\
@@ -969,6 +985,96 @@ async fn a_reply_takes_its_new_text_alone_and_a_draft_with_no_place_for_it_is_re
     body,
     "a refused change leaves the draft as it stood"
   );
+}
+
+#[tokio::test]
+async fn a_reply_is_sent_with_the_pictures_its_quote_shows_and_only_as_it_was_read() {
+  let fixture = fixture("pictures", &[("u-pictured", PICTURED)], false).await;
+  let client = &fixture.client;
+  let pictured = client
+    .messages("box", &MessageQuery::default())
+    .await
+    .expect("the inbox lists")
+    .items
+    .remove(0);
+  let reply = client
+    .create_draft(
+      "box",
+      &NewDraft {
+        reply_to: Some(pictured.id),
+        ..NewDraft::default()
+      },
+    )
+    .await
+    .expect("the reply is started");
+
+  let id = reply.id.as_str();
+  let read = || async {
+    let read = client.draft("box", id).await.expect("the reply reads");
+    let revision = read.revision.expect("a read of a draft answers its revision");
+
+    (read.body, revision.parse::<DraftRevision>().expect("a revision reads"))
+  };
+  let write = |patch: DraftPatch| async move {
+    client.change_draft("box", id, &patch).await.expect("the reply is saved again");
+  };
+  let lead = |text: &str| DraftPatch {
+    lead: Some(text.to_owned()),
+    ..DraftPatch::default()
+  };
+  let whole = |body: String| DraftPatch {
+    body: Some(body),
+    ..DraftPatch::default()
+  };
+  let (_, started) = read().await;
+
+  write(lead("An answer")).await;
+
+  let (body, answered) = read().await;
+
+  assert_eq!(started.changed(&answered), ["body"], "the new text is part of what was read");
+
+  // The service writes the same reply anew, its quote and its picture built again.
+  write(lead("An answer")).await;
+  assert_eq!(read().await.1, answered, "a reply saved as it stood is still what was read");
+
+  for (held, other) in [("The chart", "The table"), (PICTURE, "b3RoZXIgYnl0ZXM=")] {
+    assert!(body.contains(held), "{body}");
+    write(whole(body.replace(held, other))).await;
+    assert_eq!(
+      answered.changed(&read().await.1),
+      ["body"],
+      "the quote's {held} is part of what was read"
+    );
+  }
+
+  write(whole(body)).await;
+  client
+    .create_send(
+      "box",
+      &NewSend {
+        draft_id: reply.id.clone(),
+        send_at: Some(chrono::Utc::now().timestamp_millis()),
+        revision: Some(answered.to_string()),
+      },
+    )
+    .await
+    .expect("the send is made");
+
+  let sent = reached("the reply goes out", || async {
+    fixture.submitted.lock().unwrap().messages.first().map(|(_, sent)| sent.clone())
+  })
+  .await;
+  let sent = MessageParser::default().parse(sent.as_bytes()).expect("the sent message reads");
+  let html = sent.body_html(0).expect("the reply has an HTML body");
+  let shown: Vec<&str> =
+    html.split("src=\"cid:").skip(1).filter_map(|rest| rest.split('"').next()).collect();
+  let held = |cid: &str| sent.parts.iter().find(|part| part.content_id() == Some(cid));
+
+  assert!(html.contains("An answer") && html.contains("The chart"), "{html}");
+  assert_eq!(shown.len(), 2, "{html}");
+  assert_eq!(held(shown[0]).expect("the picture's part").contents(), b"picture bytes");
+  assert_eq!(shown[1], "lost@example.com", "a picture the original never held is left as it stood");
 }
 
 #[tokio::test]

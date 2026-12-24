@@ -398,7 +398,9 @@ labels; one more is refused 422 `too-many-labels`.
   against the address and the name.
 - **A draft is made by its start:** `replyTo` names the message it answers, with `replyAll` true to answer
   every recipient, and `forward` the message it carries; with neither it is a new message. It is saved in the
-  drafts folder at once, the account's signature in it.
+  drafts folder at once, the account's signature in it. A reply's or a forward's `body` carries each picture the
+  original's HTML shows by content id as its own bytes, and one the original holds no inline part for is left as
+  it stands.
 - **A draft** is `id`, `accountName`, `kind` (`new`, `reply` or `forward`), `from` (the account's mailbox where it
   was started, null where a saved draft names no sender), `to`, `cc` and `bcc` (lists of mailboxes), `subject`, `body` (the HTML it is written in), `attachments`,
   `receiptRequested` (a read receipt is asked), `inReplyTo`, `references`, `originalId` (the message ID of the
