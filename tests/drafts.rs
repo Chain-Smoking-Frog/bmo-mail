@@ -253,14 +253,22 @@ fn no_markup_in_a_lead_reaches_past_its_place() {
   let started = signed_reply("swallow", "<p>The question</p>");
   let (_, below) = started.split_once("<p></p></div>").expect("the reply opens with an empty place");
 
-  for lead in [
+  let plain = [
     "<p>a</p><plaintext>rest",
     "<p>a</p><script><!--<script>",
     "<p>a</p></div></div>",
     "<p>a</p><!-- open",
     "<p>a</p><textarea>open",
     "<p>a</p><svg><style>&lt;/style>&lt;/svg>&lt;/div>&lt;/div>",
-  ] {
+  ];
+  // Each reads otherwise once it is written out: its style leaves the math it stood in and opens a comment.
+  let twice_read = ["mtext", "mi", "mo", "mn", "ms"].map(|holder| {
+    format!(
+      "<math><{holder}><table><mglyph><style><!--</style><img title=\"--&gt;\"></table></{holder}></math><p>hi</p>"
+    )
+  });
+
+  for lead in plain.into_iter().chain(twice_read.iter().map(String::as_str)) {
     let first = with_lead(&started, lead).expect("the reply has a place");
     let page = Html::parse_document(&first);
     let quote = page
@@ -281,6 +289,31 @@ fn no_markup_in_a_lead_reaches_past_its_place() {
       Some(format!("<div data-lead><p>Second</p></div>{below}")),
       "after {lead}"
     );
+  }
+
+  // A draft saved with such a style in its place, written out, takes the next lead as it is written.
+  let saved =
+    "<math><mtext><mglyph><style><!--</style><img title=\"--&gt;\"></mglyph></mtext></math><p>hi</p>";
+
+  assert_eq!(
+    with_lead(&format!("<div data-lead>{saved}</div>{below}"), "<p><b>Second</b></p>"),
+    Some(format!("<div data-lead><p><b>Second</b></p></div>{below}"))
+  );
+}
+
+#[test]
+fn a_lead_whose_markup_ends_with_its_place_is_kept_as_it_is_written() {
+  let started = signed_reply("kept", "<p>The question</p>");
+  let (_, below) = started.split_once("<p></p></div>").expect("the reply opens with an empty place");
+
+  for lead in [
+    "<table><tbody><tr><td>one</td></tr></tbody></table>",
+    "<ul><li>one<ol><li>two</li></ol></li></ul>",
+    "<p>See <a href=\"https://example.com/?a=1&amp;b=2\">the page</a></p>",
+    "<svg viewBox=\"0 0 1 1\"><title>dot</title><path d=\"M0 0\"></path></svg>",
+    "<math><mi>x</mi><mo>=</mo><mn>1</mn><mtext>or so</mtext></math>",
+  ] {
+    assert_eq!(with_lead(&started, lead), Some(format!("<div data-lead>{lead}</div>{below}")), "{lead}");
   }
 }
 

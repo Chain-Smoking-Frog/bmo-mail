@@ -3,10 +3,11 @@
 
 use std::cell::Cell;
 use std::ops::Range;
+use std::sync::LazyLock;
 
 use lol_html::html_content::ContentType;
 use lol_html::{RewriteStrSettings, element, rewrite_str};
-use scraper::Html;
+use scraper::{Html, Selector};
 
 use crate::writing::compose::escape_html;
 
@@ -270,17 +271,41 @@ fn placed(html: &str, content: &str) -> Option<String> {
   found.get().then_some(rewritten)
 }
 
+/// The place for new text, as an HTML5 parser finds it.
+static PLACE: LazyLock<Selector> =
+  LazyLock::new(|| Selector::parse("div[data-lead]").expect("the place's selector reads"));
+
+/// A draft's markup as an HTML5 parser, and so a mail reader, takes it, with nothing in its place for new text.
+fn read_around_place(html: &str) -> String {
+  let mut read = Html::parse_document(html);
+  let held: Vec<_> = read
+    .select(&PLACE)
+    .next()
+    .into_iter()
+    .flat_map(|place| place.children().map(|child| child.id()))
+    .collect();
+
+  for child in held {
+    read.tree.get_mut(child).expect("the child was just read from this tree").detach();
+  }
+
+  read.html()
+}
+
 /// A draft's markup with the new text in its place replaced by `lead` and everything else left as it stands;
 /// `None` where the markup holds no such place. A lead holding no markup is taken for text, and so is one whose
-/// markup would not end with the place, which the next change could then no longer tell from the rest.
+/// markup would not end with the place, either as the next change looks for it or as an HTML5 parser reads the draft.
 pub fn with_lead(html: &str, lead: &str) -> Option<String> {
   if !holds_markup(lead) {
     return with_lead_text(html, lead);
   }
 
   let written = placed(html, &closed(&addresses_as_text(lead)))?;
+  let emptied = placed(html, "")?;
 
-  if placed(&written, "") == placed(html, "") {
+  if placed(&written, "").as_ref() == Some(&emptied)
+    && read_around_place(&written) == read_around_place(&emptied)
+  {
     Some(written)
   } else {
     with_lead_text(html, lead)
