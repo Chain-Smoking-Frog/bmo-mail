@@ -187,6 +187,10 @@ async fn mailboxes(State(asked): State<Shared>, request: Request) -> Response {
     let mut read = draft(&named, id, "new", json!([]), "Weekly plan", json!([]));
 
     read["revision"] = json!(REVISION);
+    read["pictures"] = json!([
+      { "contentId": "picture.1", "name": "image1.png", "mediaType": "image/png", "size": 2_048, "content": null },
+      { "contentId": null, "name": "image2.gif", "mediaType": "image/gif", "size": 43, "content": null },
+    ]);
     read
   } else if let Some(id) = path.split("/sends/").nth(1) {
     let failed = id == "stopped";
@@ -1477,6 +1481,10 @@ async fn a_send_names_the_revision_that_was_read_and_says_what_changed() {
   let said = lines(&read);
 
   assert!(said.contains(REVISION) && said.contains("the body the draft is written in"), "{said}");
+  assert!(
+    said.contains("image1.png image/png (2048 bytes); image2.gif image/gif (43 bytes)"),
+    "whoever lets the mail go reads every picture going with it: {said}"
+  );
 
   let formatted = answer(
     &call(

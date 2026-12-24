@@ -636,13 +636,13 @@ submission server, with its drafts kept in the store.
   shows the toolbar row with a bar for each mark the row will stand, gathered as the row gathers,
   over the writing surface's full height, with the
   placeholder where nothing is written yet; a load that failed says so in the editor's place.
-- **A picture is carried in the markup as its own bytes** — chosen from the picture menu, pasted or
-  dragged in, and capped at two megabytes each. A signature has no message to hang an attachment
-  on and a draft must survive being saved and reopened, so nothing is uploaded for one; the message
-  that goes out turns each such picture into an inline part and points the markup at it by its
-  content id, which is how a signature's picture arrives with the mail. A saved draft is written the
-  same way, and reopening it carries each picture its markup names by content id as its own bytes
-  again, so a draft sent after being reopened still sends its pictures.
+- **In the editor a picture is carried in the markup as its own bytes,** chosen from the picture menu,
+  pasted or dragged in, and capped at two megabytes each. A signature has no message to hang an
+  attachment on, so nothing is uploaded for one.
+- **A saved draft and a mail sent carry each picture once,** as an inline part the markup names by its
+  content id, however often the markup shows it. The id is made from the picture's type and bytes, so it
+  is the same across every save. A draft's answer lists those pictures beside its body, and the bytes
+  come only where a read asks for them (`docs/api.md`, 「Writing」).
 - **Every message written is named at the sender's domain:** a draft, a message sent with its copy
   in the sent folder, and a read receipt each carry a message ID of random hex at the domain of the
   address it is from, so none carries the name of the machine the service runs on.
@@ -652,9 +652,11 @@ submission server, with its drafts kept in the store.
   that message's recipients, as a follow-up. **Forward** prefixes `Fwd:`, heads the quoted original
   with its sender, date, subject and recipients in the service's own words, carries the original's
   attachments, and marks it `$Forwarded`. Both carry the pictures the original's HTML body shows by
-  content id, so the saved draft and the mail sent hold them as inline parts, and both open with a
-  place for the new text above the signature, which a change's `lead` fills alone, the signature and
-  the original left as they stand (`docs/api.md`, 「Writing」). The screen's editor holds that place as
+  content id, so the saved draft and the mail sent hold them as inline parts, up to 10 MiB of different ones, a
+  line above the quote saying what was left out. Both open with a place for the new text above the
+  signature, which a change's `lead` or `leadText` fills alone, the signature and the original left as
+  they stand (`docs/api.md`, 「Writing」). The mark of that place is in the draft alone, never in the mail
+  sent. The screen's editor holds that place as
   a block of its own, so a draft saved from the screen keeps it; one whose block was deleted, or whose
   body was written whole without it, has none.
 - **A draft stands on the server from its start.** Opening the composer starts the draft, saved in
@@ -676,7 +678,7 @@ submission server, with its drafts kept in the store.
   appends the copy to the sent folder read where the account has one (a POP3 account has none), deletes
   the draft and records the recipients as known addresses. A service that stops during the wait leaves
   the draft in drafts, never a half-sent message. A send that names the revision of a read goes only while
-  the draft's recipients, subject, body and attachments are what was read (`docs/api.md`, 「Writing」).
+  the draft's recipients, subject, body, pictures and attachments are what was read (`docs/api.md`, 「Writing」).
 
 ## Read receipts
 

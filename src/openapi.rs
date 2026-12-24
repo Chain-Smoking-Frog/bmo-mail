@@ -58,7 +58,7 @@ const CODES: &[(&str, u16, &str)] = &[
   (
     "no-lead-place",
     422,
-    "a draft's change gives a lead and the draft holds no place for one",
+    "a draft's change gives a lead or a leadText and the draft holds no place for one",
   ),
   ("unknown-kind", 422, "a body names a kind of account the service does not declare"),
   ("sign-in-failed", 422, "the account's servers did not take its sign-in"),

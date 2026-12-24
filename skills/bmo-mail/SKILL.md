@@ -42,15 +42,19 @@ message's `at`. The small lists page by `position`: ask again with `after` set t
    entries take.
 3. `bmo/mail_draft_update` writes it: `to`, `cc` and `bcc` (each an `address`, with a `name` where one is known),
    `subject`, `body` as HTML, `attachments` naming the `partId`s to keep, `receiptRequested`.
-   A reply's or a forward's new text goes in `lead` (HTML or plain text) rather than `body`: the signature and the
-   quoted original stay as they are. A draft refused `no-lead-place` takes its whole `body` instead.
+   A reply's or a forward's new text goes in `lead` where it is formatted (HTML), or in `leadText` where it is to
+   read as it was written, rather than in `body`: the signature and the quoted original stay as they are. A draft
+   refused `no-lead-place` takes its whole `body` instead. A whole `body` keeps the pictures whose `cid:` addresses
+   it keeps, as `bmo/mail_draft_read` with `html` true shows them.
    `bmo/mail_draft_attach` puts a file on it from a `path` on the machine this call runs on, where the session's
    own files stand: the bytes go into the draft and never into an answer, and a file on the person's own PC is
    out of reach. That entry reads this machine only for a person the account service answers holds `editor` on
    the machine's files: for any other person it refuses before the path is looked at, and the draft goes
    without the file.
-4. `bmo/mail_draft_read` with `accountName` and the `draftId`: the draft whole, with its `text` and its
-   `revision`. Show the person the recipients, the subject, the attachments and the text.
+4. `bmo/mail_draft_read` with `accountName` and the `draftId`: the draft whole, with its `text`, its
+   `pictures` and its `revision`. Show the person the recipients, the subject, the attachments, the text and each
+   picture with its size: every one listed goes out, also one the body hides. Where a line above the quote says
+   pictures were left out of it, tell them that too.
 5. `bmo/mail_send` sends a draft once the person says to, with the `revision` of the read you showed them. It
    never goes at once: the send waits for the account's undo span, which `bmo/mail_send_cancel` takes back until
    it goes, and a `sendAt` already past is refused. Once it has gone it cannot be taken back.
@@ -61,8 +65,8 @@ message's `at`. The small lists page by `position`: ask again with `after` set t
 
 A send is refused `draft-changed` where the recipients, the subject, the body or the attachments differ from the
 read: read the draft again, show what differs and ask the person again. Never read it and send it at once on your
-own. Where it names `body` and the `text` reads the same, read with `html` true and say that the formatting or a
-picture changed.
+own. Where it names `body` and the `text` reads the same, hold `pictures` against the read before and say which
+picture changed; where they are the same too, the formatting changed.
 
 Write what the person asked in their own words. No writing entry answers a body, so what a draft holds is read
 back with `mail_draft_read`.

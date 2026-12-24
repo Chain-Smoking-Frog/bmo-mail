@@ -134,8 +134,8 @@ struct DraftReadAsk {
   account_name: String,
   /// The draft's id, as `mail_draft` gives it.
   draft_id: String,
-  /// Whether the answer keeps the HTML the draft is written in. Left out or false, `body` is `""`, since a
-  /// picture written into a body as data would fill the conversation; `text` says its words either way.
+  /// Whether the answer keeps the HTML the draft is written in. Left out or false, `body` is `""`, since the
+  /// HTML would fill the conversation; `text` says its words and `pictures` lists its pictures either way.
   #[serde(default)]
   html: bool,
 }

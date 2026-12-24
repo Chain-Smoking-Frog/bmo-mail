@@ -98,8 +98,9 @@ pub(super) fn whole(message: &Message, zone: Tz) -> Vec<String> {
   lines
 }
 
-/// One draft as a person reads it: its ids, its recipients, its subject and what stands attached to it. The body
-/// it is written in is left out: `mail_draft_read` writes its words after these lines.
+/// One draft as a person reads it: its ids, its recipients, its subject, what stands attached to it and the
+/// pictures that go out in its body. The body itself is left out: `mail_draft_read` writes its words after these
+/// lines.
 pub(super) fn drafted(draft: &Draft) -> Vec<String> {
   let mut lines = vec![format!(
     "draft: {}  account: {}  kind: {}",
@@ -131,6 +132,18 @@ pub(super) fn drafted(draft: &Draft) -> Vec<String> {
       .join("; ");
 
     lines.push(format!("attachments: {held}"));
+  }
+  if draft.pictures.is_empty() {
+    lines.push("pictures: none".to_owned());
+  } else {
+    let held = draft
+      .pictures
+      .iter()
+      .map(|one| format!("{} {} ({} bytes)", one.name, one.media_type, one.size))
+      .collect::<Vec<_>>()
+      .join("; ");
+
+    lines.push(format!("pictures: {held}; each goes out whether the body shows it or hides it"));
   }
   if draft.receipt_requested {
     lines.push("a read receipt is asked".to_owned());

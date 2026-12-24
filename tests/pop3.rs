@@ -1207,6 +1207,79 @@ async fn a_reply_carries_a_picture_its_quote_shows_many_times_once() {
 }
 
 #[tokio::test]
+async fn a_picture_a_forward_hides_is_listed_and_goes_out() {
+  let hiding = PICTURED.replace(
+    "<img src=\"cid:chart@example.com\">",
+    "<div style=\"display:none\"><img src=\"cid:chart@example.com\"></div>",
+  );
+  let fixture = fixture("hidden", &[("u-hiding", &hiding)], false).await;
+  let client = &fixture.client;
+  let id = client
+    .messages("box", &MessageQuery::default())
+    .await
+    .expect("the inbox lists")
+    .items
+    .remove(0)
+    .id;
+  let forward = client
+    .create_draft(
+      "box",
+      &NewDraft {
+        forward: Some(id),
+        ..NewDraft::default()
+      },
+    )
+    .await
+    .expect("the forward is started");
+
+  client
+    .change_draft(
+      "box",
+      &forward.id,
+      &DraftPatch {
+        to: Some(vec![Mailbox {
+          name: None,
+          address: "someone@example.com".to_owned(),
+        }]),
+        ..DraftPatch::default()
+      },
+    )
+    .await
+    .expect("the forward is addressed");
+
+  let read = client.draft("box", &forward.id).await.expect("the forward reads");
+
+  client
+    .create_send(
+      "box",
+      &NewSend {
+        draft_id: forward.id.clone(),
+        send_at: Some(chrono::Utc::now().timestamp_millis()),
+        revision: read.revision,
+      },
+    )
+    .await
+    .expect("the send is made");
+
+  let sent = reached("the forward goes out", || async {
+    fixture.submitted.lock().unwrap().messages.first().map(|(_, sent)| sent.clone())
+  })
+  .await;
+  let sent = MessageParser::default().parse(sent.as_bytes()).expect("the sent message reads");
+  let gone: Vec<(Option<&str>, u64)> = sent
+    .parts
+    .iter()
+    .filter(|part| part.content_type().is_some_and(|kind| kind.ctype() == "image"))
+    .map(|part| (part.content_id(), part.contents().len() as u64))
+    .collect();
+  let listed: Vec<(Option<&str>, u64)> =
+    read.pictures.iter().map(|one| (one.content_id.as_deref(), one.size)).collect();
+
+  assert_eq!(gone.len(), 1);
+  assert_eq!(listed, gone, "every picture that went out was listed before");
+}
+
+#[tokio::test]
 async fn a_drafts_answers_hold_the_bytes_of_its_pictures_only_where_a_read_asks_for_them() {
   let fixture = fixture("bytes", &[("u-pictured", PICTURED)], false).await;
   let pictured = fixture

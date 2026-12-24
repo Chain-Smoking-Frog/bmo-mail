@@ -916,8 +916,8 @@ export interface components {
             /** @description The whole body, as HTML. */
             body?: string | null;
             /**
-             * @description The new text of a reply or a forward, as HTML or plain text; the signature and the quoted original stay as
-             *     the draft holds them. Never given with `body` or `leadText`.
+             * @description The new text of a reply or a forward alone, as HTML; plain text goes in `leadText`. The signature and the
+             *     quoted original stay as the draft holds them. Never given with `body` or `leadText`.
              */
             lead?: string | null;
             /**
@@ -1506,7 +1506,7 @@ export interface components {
          *     - `draft-changed` (422): the draft changed after the read a send names
          *     - `no-receipt-asked` (422): the message asks for no read receipt
          *     - `draft-not-placed` (422): the server did not say where it put a saved draft
-         *     - `no-lead-place` (422): a draft's change gives a lead and the draft holds no place for one
+         *     - `no-lead-place` (422): a draft's change gives a lead or a leadText and the draft holds no place for one
          *     - `unknown-kind` (422): a body names a kind of account the service does not declare
          *     - `sign-in-failed` (422): the account's servers did not take its sign-in
          *     - `no-authorization` (422): an authorization is asked for a kind that signs in by password

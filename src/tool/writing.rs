@@ -143,7 +143,7 @@ struct DraftChangeAsk {
   /// nothing written here is ever read back as an instruction.
   #[serde(default)]
   body: Option<String>,
-  /// The new text of a reply or a forward, as HTML or plain text, in place of `body`: the signature and the
+  /// The new text of a reply or a forward alone, as HTML; plain text goes in `leadText`. The signature and the
   /// quoted original stay as the draft holds them. Never given with `body` or `leadText`.
   #[serde(default)]
   lead: Option<String>,

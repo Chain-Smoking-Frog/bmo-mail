@@ -13,7 +13,7 @@
       "type": "string"
     },
     "html": {
-      "description": "Whether the answer keeps the HTML the draft is written in. Left out or false, `body` is `\"\"`, since a\npicture written into a body as data would fill the conversation; `text` says its words either way.",
+      "description": "Whether the answer keeps the HTML the draft is written in. Left out or false, `body` is `\"\"`, since the\nHTML would fill the conversation; `text` says its words and `pictures` lists its pictures either way.",
       "type": "boolean",
       "default": false
     }
