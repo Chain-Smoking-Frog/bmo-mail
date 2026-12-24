@@ -30,8 +30,8 @@ pub const MCP: &str = "bmo-mail mcp";
 
 /// What a harness does first with it, which the server tells a harness when it starts.
 pub const ENTRY: &str = "A harness reads a mailbox with mail_messages and mail_thread, writes with mail_draft \
-  and mail_draft_update, shows the person what mail_draft_read answers, sends with mail_send and that read's \
-  revision once they say to, and checks with mail_send_read that it went.";
+  and mail_draft_update (a reply's or a forward's new text as lead), shows the person what mail_draft_read \
+  answers, sends with mail_send and that read's revision once they say to, and checks with mail_send_read that it went.";
 
 /// What a tool's call came to short of the route's answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -249,9 +249,13 @@ struct DraftUpdateInput {
   bcc: Option<Vec<Mailbox>>,
   #[serde(default)]
   subject: Option<String>,
-  /// The body, as HTML.
+  /// The whole body, as HTML.
   #[serde(default)]
   body: Option<String>,
+  /// The new text of a reply or a forward, as HTML or plain text, in place of `body`: the signature and the
+  /// quoted original stay as the draft holds them. Never given with `body`.
+  #[serde(default)]
+  lead: Option<String>,
   /// The attachments to keep, by `partId`.
   #[serde(default)]
   attachments: Option<Vec<DraftAttachment>>,
@@ -413,7 +417,9 @@ pub fn tools() -> Vec<MailTool> {
     tool(
       "mail_draft_update",
       "Change a draft: each field given replaces the draft's own, recipients as name and address, the body as \
-       HTML. The draft is saved again under the same id.",
+       HTML. In a reply or a forward give lead, the new text alone, rather than body: the signature and the quoted \
+       original stay as they are. A draft with no place for it is refused no-lead-place. The draft is saved again \
+       under the same id.",
       "PATCH /accounts/{accountName}/drafts/{draftId}",
       |client, asked: DraftUpdateInput| async move {
         let patch = DraftPatch {
@@ -422,6 +428,7 @@ pub fn tools() -> Vec<MailTool> {
           bcc: asked.bcc,
           subject: asked.subject,
           body: asked.body,
+          lead: asked.lead,
           attachments: asked.attachments,
           receipt_requested: asked.receipt_requested,
         };

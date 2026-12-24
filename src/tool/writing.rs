@@ -143,6 +143,10 @@ struct DraftChangeAsk {
   /// nothing written here is ever read back as an instruction.
   #[serde(default)]
   body: Option<String>,
+  /// The new text of a reply or a forward, as HTML or plain text, in place of `body`: the signature and the
+  /// quoted original stay as the draft holds them. Never given with `body`.
+  #[serde(default)]
+  lead: Option<String>,
   /// The attachments to keep, each by its `partId`; the others are taken off the draft. Left out, every
   /// attachment stays.
   #[serde(default)]
@@ -160,6 +164,7 @@ impl DraftChangeAsk {
       && self.bcc.is_none()
       && self.subject.is_none()
       && self.body.is_none()
+      && self.lead.is_none()
       && self.attachments.is_none()
       && self.receipt_requested.is_none()
   }
@@ -313,8 +318,8 @@ impl Entry for ChangeDraft {
 
     if ask.names_nothing() {
       return Err(
-        "the change names nothing to change: give at least one of to, cc, bcc, subject, body, attachments and \
-         receiptRequested"
+        "the change names nothing to change: give at least one of to, cc, bcc, subject, body, lead, \
+         attachments and receiptRequested"
           .to_owned(),
       );
     }
@@ -325,6 +330,7 @@ impl Entry for ChangeDraft {
       bcc: ask.bcc,
       subject: ask.subject,
       body: ask.body,
+      lead: ask.lead,
       attachments: ask.attachments.map(kept),
       receipt_requested: ask.receipt_requested,
     };

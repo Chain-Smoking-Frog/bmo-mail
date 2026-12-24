@@ -386,7 +386,7 @@ labels; one more is refused 422 `too-many-labels`.
 | `GET /accounts/{accountName}/addresses` | query `q?`, `after?`, `limit?` | a page of the addresses written to or heard from, most used first |
 | `POST /accounts/{accountName}/drafts` | `replyTo?`, `replyAll?`, `forward?` | 201, the draft, saved in the drafts folder |
 | `GET /accounts/{accountName}/drafts/{draftId}` | | the draft |
-| `PATCH /accounts/{accountName}/drafts/{draftId}` | any of `to`, `cc`, `bcc`, `subject`, `body`, `attachments`, `receiptRequested` | the draft, saved again |
+| `PATCH /accounts/{accountName}/drafts/{draftId}` | any of `to`, `cc`, `bcc`, `subject`, `body` or `lead`, `attachments`, `receiptRequested` | the draft, saved again |
 | `DELETE /accounts/{accountName}/drafts/{draftId}` | | 204 |
 | `POST /accounts/{accountName}/drafts/{draftId}/attachments` | `name`, `mediaType`, `content` (the bytes in base64) | 201, the draft with the file attached, saved again |
 | `POST /accounts/{accountName}/sends` | `draftId`, `sendAt?`, `revision?` | 201, the send |
@@ -409,6 +409,12 @@ labels; one more is refused 422 `too-many-labels`.
 - **A draft's attachment** is `partId` (its part in the saved draft), `name`, `mediaType` and `size`. A change
   of `attachments` names the ones to keep by `partId`; a file is added by the attachments route. A file that
   would take the message past the size the submission server takes is refused 413 `too-large`.
+- **A change writes the whole `body`, or the `lead` alone,** never both (400 `bad-request`). `lead` is the new text
+  of a reply or a forward, as HTML, or as plain text taken for one paragraph with its line breaks kept. It
+  replaces what the first `div` carrying the attribute `data-lead` holds, which a reply and a forward are started
+  with above the signature; the signature and the quoted original stay as the draft holds them, and a second
+  `lead` replaces the first. A draft holding no such place, a new message or one whose body was written without
+  it, is refused 422 `no-lead-place`, and is written by its whole `body`.
 - **A change of a draft** saves it anew under the same id: the new copy is written first and the one it
   replaces deleted after, or on a POP3 account replaced in one write, so a save that fails midway never loses
   the older copy.
@@ -497,6 +503,7 @@ apply, and these of its own:
 | 422 | `draft-changed` | the draft changed after the read a send's `revision` came from |
 | 422 | `no-receipt-asked` | the message asks for no read receipt |
 | 422 | `draft-not-placed` | the server did not say where it put a saved draft, and its `Message-ID` finds it nowhere |
+| 422 | `no-lead-place` | a draft's change gives a `lead` and the draft holds no place for one |
 | 422 | `unknown-kind` | a body names a kind of account the service does not declare |
 | 422 | `not-offered` | the account's kind does not offer what is asked: moving mail on a POP3 account |
 | 422 | `sign-in-failed` | the account's servers did not take its sign-in, or a system mail's server did not take its secret |
@@ -641,7 +648,7 @@ the hosted tool (「The hosted tool」), which decides the person afresh on ever
 | `mail_update` | `PATCH /accounts/{accountName}/messages/{messageId}` | `accountName`, `messageId`; `addFlags`, `removeFlags`, `addLabelIds`, `removeLabelIds`, `folderName`, at least one |
 | `mail_thread` | `GET /accounts/{accountName}/threads/{threadId}` | `accountName`, `threadId` |
 | `mail_draft` | `POST /accounts/{accountName}/drafts` | `accountName`; `replyTo`, `replyAll`, `forward` |
-| `mail_draft_update` | `PATCH /accounts/{accountName}/drafts/{draftId}` | `accountName`, `draftId`; the fields to change |
+| `mail_draft_update` | `PATCH /accounts/{accountName}/drafts/{draftId}` | `accountName`, `draftId`; the fields to change, a reply's or a forward's new text as `lead` |
 | `mail_draft_read` | `GET /accounts/{accountName}/drafts/{draftId}` | `accountName`, `draftId` |
 | `mail_send` | `POST /accounts/{accountName}/sends` | `accountName`, `draftId`, `revision`; `sendAt` |
 | `mail_send_read` | `GET /accounts/{accountName}/sends/{sendId}` | `accountName`, `sendId` |
@@ -670,7 +677,7 @@ schemas, so adding one changes its own file, its manifest block and its schemas 
 | `bmo/mail_draft_read` | `GET /accounts/{accountName}/drafts/{draftId}` | the draft with its body as `text`, its HTML where the call asks `html`, and the `revision` a send names |
 | `bmo/mail_update` | `PATCH /accounts/{accountName}/messages/{messageId}` | the message as it now stands, its bodies left out: `addFlags`, `removeFlags`, `addLabelIds`, `removeLabelIds`, `folderName` |
 | `bmo/mail_draft` | `POST /accounts/{accountName}/drafts` | the draft started and saved in the drafts folder, its body left out: `replyTo`, `replyAll`, `forward` |
-| `bmo/mail_draft_update` | `PATCH /accounts/{accountName}/drafts/{draftId}` | the draft saved again under the same id, its body left out: any of `to`, `cc`, `bcc`, `subject`, `body`, `attachments`, `receiptRequested` |
+| `bmo/mail_draft_update` | `PATCH /accounts/{accountName}/drafts/{draftId}` | the draft saved again under the same id, its body left out: any of `to`, `cc`, `bcc`, `subject`, `body` or `lead`, `attachments`, `receiptRequested` |
 | `bmo/mail_draft_attach` | `POST /accounts/{accountName}/drafts/{draftId}/attachments` | the draft with the file attached, its body left out; the file is read from `path` on the machine the call runs on, which is the person's alone who holds `editor` on the machine's files |
 | `bmo/mail_send` | `POST /accounts/{accountName}/sends` | the send, which waits for the account's undo span: `draftId`, `revision`, `sendAt?` |
 | `bmo/mail_send_read` | `GET /accounts/{accountName}/sends/{sendId}` | the send as it stands, with why it failed |

@@ -1,5 +1,6 @@
 //! A draft that names no sender stays without one: it is read back with none, and refused where a message ID,
-//! a read receipt or a send needs the From header (`docs/api.md`, 「Drafts」).
+//! a read receipt or a send needs the From header (`docs/api.md`, 「Drafts」). The new text of a reply is replaced
+//! alone, whatever the text and the original hold (`docs/api.md`, 「Writing」).
 
 use std::path::Path;
 
@@ -8,10 +9,16 @@ use bmo_mail::fault::MailFault;
 use bmo_mail::mail::{
   Draft, DraftKind, MailAddress, MailListMessage, MailMessage, MailRef, MailSettings, OpenedPart,
 };
-use bmo_mail::writing::compose::{Purpose, ResolvedAttachment, build_message, new_draft};
+use bmo_mail::settings::Settings;
+use bmo_mail::wording::Wording;
+use bmo_mail::writing::compose::{
+  Purpose, ResolvedAttachment, build_message, new_draft, reply_draft, with_lead,
+};
 use bmo_mail::writing::drafts::{PartSource, draft_of, member};
 use bmo_mail::writing::revision::DraftRevision;
 use bmo_mail::writing::submission::outgoing;
+
+use crate::support::{self, scratch};
 
 struct NoParts;
 
@@ -172,4 +179,42 @@ fn a_revision_names_the_part_that_changed_and_only_it() {
   assert_eq!(changed(|now| now.html.push('!'), b"one"), ["body"]);
   assert_eq!(changed(|_| {}, b"two"), ["attachments"]);
   assert_eq!(read.to_string().parse::<DraftRevision>().expect("a written revision reads"), read);
+}
+
+/// A signed reply to a message whose HTML body is `quoted`, as it is started.
+fn signed_reply(name: &str, quoted: &str) -> String {
+  let settings_file: Settings = support::settings(&scratch("drafts", name), &[]);
+  let wording = Wording::load(&settings_file).expect("the words load");
+  let mut original = read_back(b"");
+
+  original.html = Some(quoted.to_owned());
+
+  let signed = MailSettings {
+    signature: "<p>The signature</p>".to_owned(),
+    ..settings()
+  };
+
+  reply_draft(&original, "tester@example.com", false, &signed, &wording).html
+}
+
+#[test]
+fn a_lead_replaces_the_new_text_alone_even_where_it_closes_more_than_it_opened() {
+  let started = signed_reply("lead", "<div>The question</div>");
+  let (_, below) = started.split_once("<p></p></div>").expect("the reply opens with an empty place");
+  let first =
+    with_lead(&started, "<p>First answer</p></div><p>and more</p>").expect("the reply has a place");
+  let second = with_lead(&first, "Second\nanswer").expect("the place still stands");
+
+  assert!(below.contains("The signature") && below.contains("<div>The question</div>"), "{below}");
+  assert_eq!(first, format!("<div data-lead><p>First answer</p><p>and more</p></div>{below}"));
+  assert_eq!(second, format!("<div data-lead><p>Second<br>answer</p></div>{below}"));
+}
+
+#[test]
+fn a_place_in_the_original_is_never_taken_for_the_drafts_own() {
+  let started = signed_reply("quoted", "<div data-lead=\"\"><p>The question</p></div>");
+  let (_, below) = started.split_once("<p></p></div>").expect("the reply opens with an empty place");
+
+  assert!(below.contains("The question"), "{below}");
+  assert_eq!(with_lead(below, "An answer"), None, "the reply's own place is gone");
 }

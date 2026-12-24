@@ -22,7 +22,7 @@
   "x-harness": {
     "plugin": "bmo-mail",
     "mcp": "bmo-mail mcp",
-    "entry": "A harness reads a mailbox with mail_messages and mail_thread, writes with mail_draft and mail_draft_update, shows the person what mail_draft_read answers, sends with mail_send and that read's revision once they say to, and checks with mail_send_read that it went."
+    "entry": "A harness reads a mailbox with mail_messages and mail_thread, writes with mail_draft and mail_draft_update (a reply's or a forward's new text as lead), shows the person what mail_draft_read answers, sends with mail_send and that read's revision once they say to, and checks with mail_send_read that it went."
   },
   "tags": [
     {
@@ -694,6 +694,7 @@
           "forbidden",
           "bad-request",
           "not-found",
+          "no-lead-place",
           "draft-not-placed",
           "failed",
           "upstream-failed",
@@ -4233,7 +4234,14 @@
               "string",
               "null"
             ],
-            "description": "HTML."
+            "description": "The whole body, as HTML."
+          },
+          "lead": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The new text of a reply or a forward, as HTML or plain text; the signature and the quoted original stay as\nthe draft holds them. Never given with `body`."
           },
           "attachments": {
             "type": [
@@ -5962,7 +5970,7 @@
     },
     "responses": {
       "Error": {
-        "description": "A failure, in the common error shape. The codes:\n- `bad-request` (400): the body, the query or the path is not the shape the route takes\n- `unauthorized` (401): the bearer token is missing or wrong\n- `forbidden` (403): the owner key is missing, or the person it names holds no relation allowing what was asked\n- `no-route` (404): no route answers this method and path\n- `not-found` (404): nothing stands at the key the path names\n- `conflict` (409): an account's or a label's name is taken, or a send has already gone\n- `gone` (410): the events after the number asked for are no longer kept\n- `too-large` (413): a file or a message is past the size the submission server takes\n- `too-many-labels` (422): the account holds the most labels it may\n- `flag-not-settable` (422): a flag is not one a request may set\n- `unknown-label` (422): a body names a label the account does not hold\n- `unknown-folder` (422): a body names a folder the mailbox does not hold\n- `unknown-message` (422): a body names a message the account does not hold\n- `outside-trash` (422): a message to delete is not in spam or trash\n- `no-recipients` (422): a draft to send has no recipient\n- `send-too-late` (422): a send's sendAt is past the undo span from now\n- `draft-changed` (422): the draft changed after the read a send names\n- `no-receipt-asked` (422): the message asks for no read receipt\n- `draft-not-placed` (422): the server did not say where it put a saved draft\n- `unknown-kind` (422): a body names a kind of account the service does not declare\n- `sign-in-failed` (422): the account's servers did not take its sign-in\n- `no-authorization` (422): an authorization is asked for a kind that signs in by password\n- `unknown-authorization` (422): a body names an authorization that is not the owner's, has run out or was used\n- `failed` (500): the service failed\n- `upstream-failed` (502): the mail server or the account service did not answer, or failed\n- `not-ready` (503): the service has no key file to seal an account's secrets with, or no account service to ask relations of",
+        "description": "A failure, in the common error shape. The codes:\n- `bad-request` (400): the body, the query or the path is not the shape the route takes\n- `unauthorized` (401): the bearer token is missing or wrong\n- `forbidden` (403): the owner key is missing, or the person it names holds no relation allowing what was asked\n- `no-route` (404): no route answers this method and path\n- `not-found` (404): nothing stands at the key the path names\n- `conflict` (409): an account's or a label's name is taken, or a send has already gone\n- `gone` (410): the events after the number asked for are no longer kept\n- `too-large` (413): a file or a message is past the size the submission server takes\n- `too-many-labels` (422): the account holds the most labels it may\n- `flag-not-settable` (422): a flag is not one a request may set\n- `unknown-label` (422): a body names a label the account does not hold\n- `unknown-folder` (422): a body names a folder the mailbox does not hold\n- `unknown-message` (422): a body names a message the account does not hold\n- `outside-trash` (422): a message to delete is not in spam or trash\n- `no-recipients` (422): a draft to send has no recipient\n- `send-too-late` (422): a send's sendAt is past the undo span from now\n- `draft-changed` (422): the draft changed after the read a send names\n- `no-receipt-asked` (422): the message asks for no read receipt\n- `draft-not-placed` (422): the server did not say where it put a saved draft\n- `no-lead-place` (422): a draft's change gives a lead and the draft holds no place for one\n- `unknown-kind` (422): a body names a kind of account the service does not declare\n- `sign-in-failed` (422): the account's servers did not take its sign-in\n- `no-authorization` (422): an authorization is asked for a kind that signs in by password\n- `unknown-authorization` (422): a body names an authorization that is not the owner's, has run out or was used\n- `failed` (500): the service failed\n- `upstream-failed` (502): the mail server or the account service did not answer, or failed\n- `not-ready` (503): the service has no key file to seal an account's secrets with, or no account service to ask relations of",
         "content": {
           "application/json": {
             "schema": {
@@ -6333,7 +6341,7 @@
     },
     {
       "name": "mail_draft_update",
-      "description": "Change a draft: each field given replaces the draft's own, recipients as name and address, the body as HTML. The draft is saved again under the same id.",
+      "description": "Change a draft: each field given replaces the draft's own, recipients as name and address, the body as HTML. In a reply or a forward give lead, the new text alone, rather than body: the signature and the quoted original stay as they are. A draft with no place for it is refused no-lead-place. The draft is saved again under the same id.",
       "input": {
         "description": "A draft's change: each field given replaces the draft's own.",
         "type": "object",
@@ -6382,7 +6390,15 @@
             "default": null
           },
           "body": {
-            "description": "The body, as HTML.",
+            "description": "The whole body, as HTML.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "lead": {
+            "description": "The new text of a reply or a forward, as HTML or plain text, in place of `body`: the signature and the\nquoted original stay as the draft holds them. Never given with `body`.",
             "type": [
               "string",
               "null"

@@ -778,9 +778,13 @@ pub struct DraftPatch {
   pub bcc: Option<Vec<Mailbox>>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub subject: Option<String>,
-  /// HTML.
+  /// The whole body, as HTML.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub body: Option<String>,
+  /// The new text of a reply or a forward, as HTML or plain text; the signature and the quoted original stay as
+  /// the draft holds them. Never given with `body`.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub lead: Option<String>,
   /// The attachments to keep, by `partId`.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub attachments: Option<Vec<DraftAttachment>>,

@@ -157,6 +157,7 @@
       "no_role_folder": "此账户没有该文件夹。",
       "no-authorization": "此类账户使用密码登录。",
       "no-from": "这封邮件没有发件人，请选择发件账户。",
+      "no-lead-place": "此草稿没有单独放置新正文的位置。请改为编写完整正文。",
       "no-receipt-asked": "这封邮件未请求已读回执。",
       "no-recipients": "至少需要一位收件人。",
       "no-route": "邮件服务不处理此请求。",

@@ -10,15 +10,16 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use bmo_mail::account_settings::write_settings;
 use bmo_mail::client::{ClientFailure, MailClient};
 use bmo_mail::http::{Standing, router};
 use bmo_mail::labels::label_keyword;
-use bmo_mail::mail::{RuleAction, RuleCondition, RuleField, RuleMatch};
+use bmo_mail::mail::{MailSettings, RuleAction, RuleCondition, RuleField, RuleMatch};
 use bmo_mail::secrets::Secrets;
 use bmo_mail::settings::Settings;
 use bmo_mail::store::Store;
 use bmo_mail::wire::{
-  DraftPatch, EventQuery, Mailbox, Message, MessagePatch, MessageQuery, NewAccount, NewAttachment,
+  Draft, DraftPatch, EventQuery, Mailbox, Message, MessagePatch, MessageQuery, NewAccount, NewAttachment,
   NewDraft, NewLabel, NewReceipt, NewRule, NewRuleRun, NewSend, NewServer, PartKind, Protocol,
   RuleMatching, Security, Send, SendState,
 };
@@ -874,6 +875,100 @@ async fn a_send_naming_a_revision_goes_only_while_the_draft_is_still_that() {
 
   assert_eq!(sent.state, SendState::Sent, "{:?}", sent.failure);
   assert_eq!(fixture.submitted.lock().unwrap().messages.len(), 1);
+}
+
+#[tokio::test]
+async fn a_reply_takes_its_new_text_alone_and_a_draft_with_no_place_for_it_is_refused() {
+  let fixture = fixture("lead", &[("u-hello", HELLO)], false).await;
+  let client = &fixture.client;
+  let account: String = sqlx::query_scalar("SELECT DISTINCT account FROM pop3_messages")
+    .fetch_optional(fixture.standing.store.pool())
+    .await
+    .expect("the rows read")
+    .expect("the inbox is kept");
+
+  write_settings(
+    fixture.standing.store.pool(),
+    &account,
+    &MailSettings {
+      signature: "<p>The signature</p>".to_owned(),
+      receipt_default: false,
+      show_images: false,
+      undo_send_ms: 0,
+    },
+  )
+  .await
+  .expect("the signature is kept");
+
+  let hello = client
+    .messages("box", &MessageQuery::default())
+    .await
+    .expect("the inbox lists")
+    .items
+    .remove(0);
+  let reply = client
+    .create_draft(
+      "box",
+      &NewDraft {
+        reply_to: Some(hello.id),
+        ..NewDraft::default()
+      },
+    )
+    .await
+    .expect("the reply is started");
+  let lead = |text: &str| DraftPatch {
+    lead: Some(text.to_owned()),
+    ..DraftPatch::default()
+  };
+
+  client
+    .change_draft("box", &reply.id, &lead("<p>First answer</p>"))
+    .await
+    .expect("the reply takes a lead");
+  client
+    .change_draft("box", &reply.id, &lead("<p>Second answer</p>"))
+    .await
+    .expect("the saved reply takes another");
+
+  let body = client.draft("box", &reply.id).await.expect("the reply reads").body;
+  let at = |text: &str| body.find(text).unwrap_or_else(|| panic!("no {text} in {body}"));
+
+  assert!(!body.contains("First answer"), "{body}");
+  assert!(at("Second answer") < at("The signature"), "{body}");
+  assert!(at("The signature") < at("hello there"), "{body}");
+
+  let new = client
+    .create_draft("box", &NewDraft::default())
+    .await
+    .expect("a new message is started");
+  let refused = |answer: Result<Draft, ClientFailure>| match answer {
+    Err(ClientFailure::Answered {
+      status,
+      answer: Some(why),
+      ..
+    }) => (status, why.code),
+    other => panic!("no refusal: {other:?}"),
+  };
+
+  assert_eq!(
+    refused(client.change_draft("box", &new.id, &lead("An answer")).await),
+    (422, "no-lead-place".to_owned())
+  );
+
+  let both = DraftPatch {
+    body: Some("<p>A whole body</p>".to_owned()),
+    ..lead("An answer")
+  };
+
+  assert_eq!(
+    refused(client.change_draft("box", &reply.id, &both).await),
+    (400, "bad-request".to_owned())
+  );
+  assert_eq!(
+    client.draft("box", &reply.id).await.expect("the reply reads").body,
+    body,
+    "a refused change leaves the draft as it stood"
+  );
 }
 
 #[tokio::test]

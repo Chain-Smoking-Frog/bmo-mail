@@ -61,6 +61,14 @@
       ],
       "default": null
     },
+    "lead": {
+      "description": "The new text of a reply or a forward, as HTML or plain text, in place of `body`: the signature and the\nquoted original stay as the draft holds them. Never given with `body`.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
     "attachments": {
       "description": "The attachments to keep, each by its `partId`; the others are taken off the draft. Left out, every\nattachment stays.",
       "type": [

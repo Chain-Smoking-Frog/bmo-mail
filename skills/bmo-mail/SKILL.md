@@ -42,6 +42,8 @@ message's `at`. The small lists page by `position`: ask again with `after` set t
    entries take.
 3. `bmo/mail_draft_update` writes it: `to`, `cc` and `bcc` (each an `address`, with a `name` where one is known),
    `subject`, `body` as HTML, `attachments` naming the `partId`s to keep, `receiptRequested`.
+   A reply's or a forward's new text goes in `lead` (HTML or plain text) rather than `body`: the signature and the
+   quoted original stay as they are. A draft refused `no-lead-place` takes its whole `body` instead.
    `bmo/mail_draft_attach` puts a file on it from a `path` on the machine this call runs on, where the session's
    own files stand: the bytes go into the draft and never into an answer, and a file on the person's own PC is
    out of reach. That entry reads this machine only for a person the account service answers holds `editor` on

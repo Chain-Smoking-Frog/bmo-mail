@@ -1,7 +1,7 @@
 //! Writing a message (`docs/mail.md`, 「Writing」): what a composer opens with — the signature, and for a
 //! reply or a forward the original quoted under it — and the MIME message a draft or a send is built into.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::LazyLock;
 
 use base64::Engine as _;
@@ -124,11 +124,55 @@ fn named_list(addresses: &[MailAddress]) -> String {
   escape_html(&addresses.iter().map(named).collect::<Vec<_>>().join(", "))
 }
 
+/// The body a quote holds. A place for new text the original was itself written in is marked as one no longer,
+/// so the quote is never taken for the draft's own.
 fn original_body(original: &MailMessage) -> String {
-  original
-    .html
-    .clone()
-    .unwrap_or_else(|| text_to_html(original.text.as_deref().unwrap_or("")))
+  let Some(html) = &original.html else {
+    return text_to_html(original.text.as_deref().unwrap_or(""));
+  };
+
+  rewrite_str(
+    html,
+    RewriteStrSettings::default()
+      .with_strict(false)
+      .append_element_content_handler(element!("[data-lead]", |place| {
+        place.remove_attribute("data-lead");
+
+        Ok(())
+      })),
+  )
+  .expect("markup rewritten under no limit and by a handler that never fails")
+}
+
+/// The place a reply's or a forward's new text stands in, above the signature and the original: an empty line
+/// to write on.
+const EMPTY_LEAD: &str = "<div data-lead><p></p></div>";
+
+/// A draft's markup with the new text in its place replaced by `lead` and everything else left as it stands;
+/// `None` where the markup holds no such place. A lead holding no markup is taken for text, one paragraph with
+/// its line breaks kept, and one of markup is closed as a browser reads it, so it never ends the place early.
+pub fn with_lead(html: &str, lead: &str) -> Option<String> {
+  let written = if holds_markup(lead) {
+    Html::parse_fragment(lead).root_element().inner_html()
+  } else {
+    format!("<p>{}</p>", text_to_html(lead))
+  };
+  let found = Cell::new(false);
+  let rewritten = rewrite_str(
+    html,
+    RewriteStrSettings::default()
+      .with_strict(false)
+      .append_element_content_handler(element!("div[data-lead]", |place| {
+        if !found.replace(true) {
+          place.set_inner_content(&written, lol_html::html_content::ContentType::Html);
+        }
+
+        Ok(())
+      })),
+  )
+  .ok()?;
+
+  found.get().then_some(rewritten)
 }
 
 /// A new message: an empty line to write on, the signature under it, and the `Message-ID` it is saved under
@@ -225,7 +269,7 @@ pub fn reply_draft(
     cc,
     subject: reply_subject(&original.listed.subject),
     html: format!(
-      "<p></p>{}<p>{said}</p><blockquote>{}</blockquote>",
+      "{EMPTY_LEAD}{}<p>{said}</p><blockquote>{}</blockquote>",
       signature_html(&settings.signature),
       original_body(original)
     ),
@@ -260,7 +304,7 @@ pub fn forward_draft(
   Draft {
     subject: forward_subject(&original.listed.subject),
     html: format!(
-      "<p></p>{}<div>{}<br><br>{}</div>",
+      "{EMPTY_LEAD}{}<div>{}<br><br>{}</div>",
       signature_html(&settings.signature),
       lines.join("<br>"),
       original_body(original)

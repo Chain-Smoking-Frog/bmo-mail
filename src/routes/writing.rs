@@ -19,7 +19,7 @@ use crate::wire::{
   Receipt, Send,
 };
 use crate::writing::addresses::suggest_addresses;
-use crate::writing::compose::{forward_draft, new_draft, reply_draft};
+use crate::writing::compose::{forward_draft, new_draft, reply_draft, with_lead};
 use crate::writing::drafts::member;
 use crate::writing::revision::DraftRevision;
 use crate::writing::send::{SEND_CHANGED, forget_later, queue_send};
@@ -194,13 +194,17 @@ impl Route for ChangeDraft {
     body: Some(schema::<DraftPatch>),
     status: 200,
     answer: Answer::Json(schema::<Draft>),
-    codes: &["not-found", "draft-not-placed"],
+    codes: &["not-found", "no-lead-place", "draft-not-placed"],
     guard: Guard::Screen,
   };
 
   async fn answer(&self, mut call: Call) -> Result<Response, Refused> {
     let id = call.key("draftId").await?;
     let patch: DraftPatch = call.body().await?;
+
+    if patch.body.is_some() && patch.lead.is_some() {
+      return Err(Refused::bad_request("a change writes the whole body or the lead alone, not both"));
+    }
 
     with_account(&mut call, |mail| async move {
       let mut draft = mail.mailbox.draft(&id).await?;
@@ -223,6 +227,16 @@ impl Route for ChangeDraft {
 
       if let Some(body) = patch.body {
         draft.html = body;
+      }
+
+      if let Some(lead) = &patch.lead {
+        draft.html = with_lead(&draft.html, lead).ok_or_else(|| {
+          Refused::rule(
+            "no-lead-place",
+            "the draft holds no place for a lead: it is a new message, or its body was written without one; write \
+             the whole body instead",
+          )
+        })?;
       }
 
       if let Some(kept) = &patch.attachments {

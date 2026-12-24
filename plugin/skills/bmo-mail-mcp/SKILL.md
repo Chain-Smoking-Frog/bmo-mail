@@ -50,7 +50,8 @@ under its new `id`: an id names a message in one folder only.
 2. `mail_draft_update` with `accountName` and `draftId` changes it: `to`, `cc` and `bcc` as lists of
    `{"name": "...", "address": "..."}` (`name` optional), `subject`, `body` as HTML (a plain paragraph is
    `<p>text</p>`), `attachments` to keep by `partId`, `receiptRequested`. Each field given replaces the draft's
-   own. A reply's body already holds the quoted original under the signature: read it first and write above it.
+   own. A reply's or a forward's body already holds the quoted original under the signature: write the new text as
+   `lead` (HTML or plain text) rather than `body`, and the rest stays as it is. A second `lead` replaces the first.
 3. `mail_draft_read` with `accountName` and `draftId` answers the finished draft with its `revision`. Show the
    person the recipients, the subject, the attachments and what the body says.
 4. Once they say to send it, `mail_send` with `accountName`, `draftId` and the `revision` of the read you showed
@@ -78,11 +79,12 @@ instead.
 | `code` | What to do |
 |---|---|
 | `not-found` | The name or id names nothing, often an id from before a move. List again (`mail_messages`, `mail_folders`, `mail_labels`) and use the new id. From `mail_send_read` it is a send no longer kept: see step 5 of "Writing and sending". |
-| `bad-request` | The arguments are not the tool's shape, or `mail_update` names nothing to change or one flag or label both to add and to take off; fix what `error` names and call again. |
+| `bad-request` | The arguments are not the tool's shape, or `mail_update` names nothing to change or one flag or label both to add and to take off, or `mail_draft_update` gives `body` with `lead`; fix what `error` names and call again. |
 | `flag-not-settable` | Drop that flag and use only the flags listed under "Changing a message"; a label goes in `addLabelIds` or `removeLabelIds`. |
 | `unknown-label` | Take a `labelId` from `mail_labels`. |
 | `unknown-folder` | Take a `folderName` from `mail_folders`. |
 | `draft-changed` | The draft is no longer what was read. Read it with `mail_draft_read`, show the person what changed and ask them again before sending. |
+| `no-lead-place` | The draft holds no place for a `lead`: it is a new message, or its body was written whole without one. Write the whole `body` instead, a quoted original included. |
 | `no-recipients` | Set `to`, `cc` or `bcc` with `mail_draft_update`, then send again. |
 | `send-too-late` | Give a `sendAt` within the undo span, or leave it out. |
 | `upstream-failed` | The mail server did not answer. Ask again later. |
