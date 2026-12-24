@@ -705,7 +705,10 @@ submission server, with its drafts kept in the store.
 - **One composer stands at a time.** A draft opened or started takes the place of what is being written once that is
   saved, written before the draft was asked for or while it was read; where it cannot be saved, what is written stays
   and the draft, where one was started, stands in drafts. On a desktop the focus goes with it, so no key still being
-  typed is taken for a shortcut of the page.
+  typed is taken for a shortcut of the page, unless the person is writing somewhere else on it.
+- **A draft opened twice opens once,** never as it stood before what the composer saved of it: a second answer leaves
+  the composer that stands on the draft as it is, and the draft is read again where that one has closed since.
+- **No mail goes while a file is still being attached,** until each one begun is attached or refused.
 - **A composer closed while its mail or a file is on its way** closes once that has gone, and stays, saying why, where
   it failed.
 - **A mail goes from the account that is chosen.** While its draft moves to another account it cannot be sent, and

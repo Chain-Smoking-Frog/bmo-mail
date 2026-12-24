@@ -603,10 +603,12 @@ export async function standBehind(context: BrowserContext, state: StandIn): Prom
       }
 
       const call = heldCall(request.method(), path);
+      // A read answers what stood as it was asked, however late its answer comes.
+      const read = call === "read" ? structuredClone(answer(state, request.method(), path, url.searchParams, sent)) : null;
 
       if (call !== null && !(await state.answering(call))) return failed();
 
-      const given = answer(state, request.method(), path, url.searchParams, sent);
+      const given = read ?? answer(state, request.method(), path, url.searchParams, sent);
 
       if (given === null) {
         state.unanswered.push(`${request.method()} ${path}`);

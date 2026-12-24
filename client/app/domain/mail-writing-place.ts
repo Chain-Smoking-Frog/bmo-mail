@@ -22,11 +22,20 @@ export function useWritingPlace(form: Readonly<Ref<{ $el: HTMLElement } | null>>
   const root = () => form.value?.$el;
   const inComposer = (element: Element | null) => (root()?.closest(COMPOSER) ?? root())?.contains(element) === true;
 
+  // Whether the person writes outside every composer, one still on its way out included.
+  function writingElsewhere(): boolean {
+    const focused = document.activeElement;
+
+    return focused?.matches(ELSEWHERE) === true && !focused.closest(COMPOSER)?.querySelector(HOLD);
+  }
+
   function giveBack(): void {
+    drawing.disconnect();
+
+    if (writingElsewhere()) return;
+
     const drawn = root();
     const field = last === null ? pressed : drawn?.querySelector<HTMLElement>(last);
-
-    drawing.disconnect();
 
     if (field) field.focus();
     else if (drawn !== undefined) drawing.observe(drawn, { childList: true, subtree: true });
@@ -53,7 +62,7 @@ export function useWritingPlace(form: Readonly<Ref<{ $el: HTMLElement } | null>>
   }
 
   // The focus put into the body of a draft that took the place of one being written, or the keys still coming would be
-  // shortcuts of the page.
+  // shortcuts of the page; a person writing somewhere else keeps it.
   function enter(): void {
     last = EDITOR;
     giveBack();
@@ -91,10 +100,7 @@ export function useWritingPlace(form: Readonly<Ref<{ $el: HTMLElement } | null>>
 
       window.removeEventListener("keydown", onKey, true);
 
-      const focused = document.activeElement;
-      const writingElsewhere = focused !== null && !inComposer(focused) && focused.matches(ELSEWHERE);
-
-      if (open.value && !writingElsewhere) giveBack();
+      if (open.value) giveBack();
     },
     { flush: "post" },
   );

@@ -116,7 +116,9 @@ const reading = ref(false);
 // While any of the three lasts, what is written would not go with the mail or would be thrown away unseen.
 const busy = computed(() => sending.value || closing.value || reading.value);
 const place = useWritingPlace(useTemplateRef<{ $el: HTMLElement }>("form"), busy, open);
-const uploading = ref(false);
+// How many times files were given to attach and are not all attached or refused yet: until then the mail would go
+// without them.
+const uploads = ref(0);
 // How many changes of the account to send from are asked and not done: until then the mail would go from the old one.
 const switches = ref(0);
 const status = ref("");
@@ -126,6 +128,9 @@ const seen = shallowRef<Draft | null>(null);
 // The draft as it stands on the server where another client changed what a person wrote of it since `seen`. Nothing
 // is saved or sent until the person says which of the two stands.
 const changed = shallowRef<Draft | null>(null);
+// Each draft's last answer taken on here, by its place in the order of them all.
+const takenOn = new Map<string, number>();
+let answers = 0;
 // What the screen held when it was last saved or opened, so an untouched draft is never saved; null where a save is
 // owed whatever the screen holds.
 let savedText: string | null = null;
@@ -144,7 +149,7 @@ const formProps = computed(() => ({
   api: api.value,
   sending: sending.value,
   busy: busy.value,
-  uploading: uploading.value,
+  uploading: uploads.value > 0,
   switching: switches.value > 0,
   status: status.value,
   failure: failure.value,
@@ -185,6 +190,16 @@ function write<T>(work: () => Promise<T>): Promise<T> {
   return done;
 }
 
+function draftKey(one: Draft): string {
+  return JSON.stringify([one.accountName, one.id]);
+}
+
+function takeOn(answer: Draft): void {
+  seen.value = answer;
+  answers += 1;
+  takenOn.set(draftKey(answer), answers);
+}
+
 // The revision every write names. A draft is taken on from a read or from a write that named one, whose answers
 // always hold it.
 function revision(): string {
@@ -198,7 +213,7 @@ function revision(): string {
 // Takes on a write's answer, whatever was written meanwhile: its attachments, its read-receipt switch, and of the
 // pictures held before the write those it still holds, which the next save names. `before` is what the write was made on.
 function stands(answer: Draft, before: Pick<Draft, "attachments" | "receiptRequested">): void {
-  seen.value = answer;
+  takeOn(answer);
   draft.value = {
     ...draft.value,
     pictures: stillHeld(draft.value.pictures, answer),
@@ -247,7 +262,7 @@ async function held<T>(work: () => Promise<T>): Promise<T> {
 
       const before = seen.value;
 
-      seen.value = now;
+      takeOn(now);
       savedText = null;
       draft.value = {
         ...draft.value,
@@ -334,7 +349,7 @@ function onRewritten(before: string, after: string): void {
 function show(read: Draft): void {
   if (timer !== null) clearTimeout(timer);
 
-  seen.value = read;
+  takeOn(read);
   changed.value = null;
   draft.value = { ...read, body: withPictureData(read.body, read.pictures) };
   savedText = snapshot(draft.value);
@@ -357,14 +372,29 @@ async function cleared(): Promise<boolean> {
 
 // Opens the composer on a draft the service holds or starts, read once the one already open is saved, as one
 // composer stands at a time; where that one stays open, nothing is read or started. One opened while the draft was
-// read gives way the same, or stays. Answers whether it opened.
+// read gives way the same, or stays; one that stands on this very draft is left as it is. Answers whether the draft
+// is open.
 async function start(read: () => Promise<Draft>): Promise<boolean> {
   if (!(await cleared())) return false;
 
-  const found = await read();
-  const replacing = open.value;
+  let asked = answers;
+  let found = await read();
+  let replacing = false;
+  // Whether the draft was answered here since it was asked for, as one opened twice is: what was read may be older.
+  const outrun = () => (takenOn.get(draftKey(found)) ?? 0) > asked;
 
-  if (!(await cleared())) return false;
+  do {
+    while (outrun()) {
+      if (open.value && draftKey(draft.value) === draftKey(found)) return true;
+
+      asked = answers;
+      found = await mailApi(found.accountName).openDraft(found.id);
+    }
+
+    replacing ||= open.value;
+
+    if (!(await cleared())) return false;
+  } while (outrun());
 
   show(found);
   minimized.value = false;
@@ -442,7 +472,7 @@ async function keepWritten(): Promise<void> {
 
     const receiptRequested = stillAsked(draft.value.receiptRequested, seen.value.receiptRequested, now.receiptRequested);
 
-    seen.value = now;
+    takeOn(now);
     changed.value = null;
     savedText = null;
     draft.value = { ...draft.value, pictures: now.pictures, attachments: now.attachments, receiptRequested };
@@ -480,7 +510,7 @@ function maximize(): void {
 async function attach(files: File[]): Promise<void> {
   if (timer !== null) clearTimeout(timer);
 
-  uploading.value = true;
+  uploads.value += 1;
 
   try {
     await write(async () => {
@@ -500,7 +530,7 @@ async function attach(files: File[]): Promise<void> {
   } catch (error) {
     fail(changed.value === null ? mailFailure(t, error, t("mail.error.attach_failed")) : t("mail.error.attach_failed"));
   } finally {
-    uploading.value = false;
+    uploads.value -= 1;
   }
 }
 
@@ -587,7 +617,7 @@ async function switchFrom(address: string): Promise<void> {
 
       await api.value.discardDraft(before.id).catch(() => undefined);
       savedText = JSON.stringify(sent);
-      seen.value = moved;
+      takeOn(moved);
       // The body moved with its pictures' bytes, which the editor keeps.
       draft.value = {
         ...moved,

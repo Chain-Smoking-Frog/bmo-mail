@@ -4,7 +4,7 @@
 // and by dragging, a rule's place in the order, changed settings asked about before they close, the recipient
 // fields, a reply's new text kept apart from its quote and its pictures whole as it is sent, no mail sent without a
 // picture unless the person says so, a draft changed elsewhere neither written over nor sent, nothing written where it
-// would be lost, a composer kept where a draft read late, a failed send or a change of account would lose or misplace
+// would be lost, a composer kept where a draft read late or twice, a failed send or a change of account would lose or misplace
 // its mail, writing that could not be saved kept until the person lets it go, and an account that moves no mail moving
 // none.
 
@@ -872,6 +872,137 @@ test("a draft read late takes no place from what is being written, which is save
     late.end(true);
     await page.getByRole("alert").filter({ hasText: words.mail.error["upstream-failed"] }).waitFor();
     expect(await subject.inputValue()).toBe("Not saved");
+  });
+}, drivingBound(2));
+
+// A draft pressed twice in the drafts before its first answer comes, that answer let through and written into, then
+// handed to `drive` with the second answer, which holds the draft as it stood before the writing.
+async function openedTwice(drive: (page: Page, state: StandIn, second: () => Promise<void>) => Promise<void>): Promise<void> {
+  const state = standIn();
+  const reads: Array<() => void> = [];
+
+  state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+  Object.assign(conversation(state, "m1"), { folderName: "Drafts", internetMessageId: "d1" });
+
+  await onScreen(state, WIDE, async (page) => {
+    await page.locator(`button[aria-label="${words.mail.action.compose}"]:visible`).first().click();
+    await sendButton(page).waitFor();
+    await page.clock.install();
+    await visit(page, "drafts");
+    state.answering = () => new Promise((resolve) => reads.push(() => resolve(true)));
+
+    for (const asked of [1, 2]) {
+      await rows(page).first().click();
+      await saved(() => reads.length === asked);
+    }
+
+    state.answering = () => true;
+    reads[0]!();
+    await page.locator(".ProseMirror [data-lead] p").first().click();
+    await page.keyboard.type("Written");
+    await drive(page, state, async () => {
+      const answered = page.waitForResponse((one) => one.request().method() === "GET" && one.url().includes("/drafts/d1"));
+
+      reads[1]!();
+      await answered;
+    });
+  });
+}
+
+test("a draft opened twice keeps what is being written in it as the second answer comes", async () => {
+  await openedTwice(async (page, state, second) => {
+    await second();
+    await page.keyboard.type(" on");
+    expect(await page.locator(".ProseMirror [data-lead]").textContent()).toBe("Written on");
+    await page.clock.fastForward(4_000);
+    await saved(() => state.drafts[0]!.body.includes("Written on"));
+    expect(await page.getByText(words.mail.message.changed_elsewhere).count()).toBe(0);
+  });
+}, drivingBound(2));
+
+test("a draft opened twice and closed since opens again with what was written in it", async () => {
+  await openedTwice(async (page, state, second) => {
+    const lead = page.locator(".ProseMirror [data-lead]");
+
+    await closeButton(page).click();
+    await sendButton(page).waitFor({ state: "detached" });
+    await second();
+    await lead.waitFor();
+    expect(await lead.textContent()).toBe("Written");
+    await lead.locator("p").first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" on");
+    await page.clock.fastForward(4_000);
+    await saved(() => state.drafts[0]!.body.includes("Written on"));
+  });
+}, drivingBound(2));
+
+test("a draft read late leaves the focus to a person searching, and takes it from the composer it replaces", async () => {
+  const state = standIn();
+  const late = heldAnswer();
+
+  await onScreen(state, WIDE, async (page) => {
+    const lead = page.locator(".ProseMirror [data-lead]");
+    const find = page.getByRole("textbox", { name: words.mail.placeholder.search, exact: true });
+    const composeMeanwhile = async () => {
+      state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+      state.answering = late.hold;
+      await page.locator(`button[aria-label="${words.mail.action.reply}"]`).first().click();
+      await late.reached();
+      state.starting = {};
+      state.answering = () => true;
+      await page.locator(`button[aria-label="${words.mail.action.compose}"]:visible`).first().click();
+      await sendButton(page).waitFor();
+    };
+
+    await page.clock.install();
+    await visit(page, "inbox");
+    await rows(page).first().click();
+    await composeMeanwhile();
+    await find.click();
+    await page.keyboard.type("fir");
+    late.end(true);
+    await lead.waitFor();
+    await page.clock.runFor(1_000);
+    await page.keyboard.type("st");
+    expect(await find.inputValue()).toBe("first");
+    expect(await lead.textContent()).toBe("");
+    await closeButton(page).click();
+    await sendButton(page).waitFor({ state: "detached" });
+
+    // The large modal is still on its way out as the draft that replaces it is drawn.
+    await composeMeanwhile();
+    await page.getByRole("button", { name: words.mail.action.maximize, exact: true }).click();
+    await page.locator('[role="dialog"] .ProseMirror').click();
+    late.end(true);
+    await lead.waitFor();
+    await writingAgain(page);
+  });
+}, drivingBound(2));
+
+test("no mail is sent before every file begun is attached or refused", async () => {
+  const state = standIn();
+  const files: Array<(comes: boolean) => void> = [];
+
+  state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+  state.answering = (call) => (call === "attach" ? new Promise((resolve) => files.push(resolve)) : true);
+
+  await onScreen(state, WIDE, async (page) => {
+    const pick = (name: string) => page.locator('input[type="file"][multiple]').setInputFiles({ name, mimeType: "text/plain", buffer: Buffer.from("hello") });
+
+    await reply(page);
+    await pick("first.txt");
+    await pick("second.txt");
+    await saved(() => files.length === 1);
+    files.shift()!(true);
+    await saved(() => files.length === 1);
+    await page.getByText("first.txt").waitFor();
+    expect(await sendButton(page).isDisabled()).toBe(true);
+
+    files.shift()!(false);
+    await page.getByRole("alert").filter({ hasText: words.mail.error["upstream-failed"] }).waitFor();
+    expect(await sendButton(page).isEnabled()).toBe(true);
+    expect(state.sends).toEqual([]);
   });
 }, drivingBound(2));
 
