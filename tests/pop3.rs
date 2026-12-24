@@ -1662,6 +1662,26 @@ async fn a_reply_is_sent_with_the_pictures_its_quote_shows_and_only_as_it_was_re
 }
 
 #[tokio::test]
+async fn a_reply_carries_a_picture_its_quote_names_percent_encoded() {
+  let encoded = PICTURED.replace("cid:chart@example.com", "cid:chart%40example.com");
+  let fixture = fixture("percent", &[("u-pictured", &encoded)], false).await;
+  let reply = started_reply(&fixture.client).await;
+  let read = fixture.client.draft("box", &reply.id).await.expect("the reply reads");
+
+  for answered in [&reply, &read] {
+    let named = answered
+      .pictures
+      .first()
+      .and_then(|one| one.content_id.clone())
+      .expect("the quote's picture");
+
+    assert_eq!(answered.pictures.len(), 1);
+    assert!(answered.body.contains(&format!("src=\"cid:{named}\"")), "{}", answered.body);
+    assert_eq!(answered.missing_pictures, ["lost@example.com"]);
+  }
+}
+
+#[tokio::test]
 async fn a_reply_carries_a_picture_its_quote_shows_many_times_once() {
   let often = showing_often(50);
   let fixture = fixture("often", &[("u-often", &often)], false).await;

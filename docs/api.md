@@ -400,7 +400,8 @@ labels; one more is refused 422 `too-many-labels`.
   every recipient, and `forward` the message it carries; with neither it is a new message. It is saved in the
   drafts folder at once, the account's signature in it. A reply or a forward carries the pictures the
   original's HTML shows, and one the original holds no inline part for is left as it stands. A content id names the
-  part of the very same id, else the one that differs in case alone.
+  part of the very same id, else the one that differs in case alone, else the part its percent-decoded form names the
+  same two ways.
 - **A quote carries at most 10 MiB of different pictures.** They are taken in the order the original shows them; one
   the room left cannot hold is left out, and a smaller one after it still goes. A line above the quote, in the
   service's own words, says how many are left out, their size and the limit, so the person, the harness and the

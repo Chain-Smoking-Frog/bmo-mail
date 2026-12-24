@@ -48,12 +48,17 @@ fn content_id(kind: &str, content: &[u8]) -> String {
   format!("picture.{hex}@{ID_DOMAIN}")
 }
 
-/// The one of `held` a content id names: the very id first, else the same without regard to case.
+/// The one of `held` a `cid:` address names: the very id first, else the same without regard to case, else the id
+/// the address writes percent-encoded, looked for the same two ways.
 fn named<'a, T>(held: &'a [T], cid: &str, id: impl Fn(&T) -> Option<&str>) -> Option<&'a T> {
-  held
-    .iter()
-    .find(|one| id(one) == Some(cid))
-    .or_else(|| held.iter().find(|one| id(one).is_some_and(|id| id.eq_ignore_ascii_case(cid))))
+  let find = |cid: &str| {
+    held
+      .iter()
+      .find(|one| id(one) == Some(cid))
+      .or_else(|| held.iter().find(|one| id(one).is_some_and(|id| id.eq_ignore_ascii_case(cid))))
+  };
+
+  find(cid).or_else(|| percent_decode_str(cid).decode_utf8().ok().and_then(|cid| find(&cid)))
 }
 
 /// The picture of `held` a content id names.
