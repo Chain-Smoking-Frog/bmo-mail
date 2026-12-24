@@ -679,7 +679,7 @@ schemas, so adding one changes its own file, its manifest block and its schemas 
 
 - **Every entry acts for one person:** the person whose own words the turn the call answers holds.
   - The session record's holder, which the session's issuer writes and no argument changes, is asked of the
-    receiver: `GET /acting-account?supervisor=`. The receiver answers the account agency registers as that
+    receiver: `GET /acting-account?supervisor=&room=`. The receiver answers the account agency registers as that
     supervisor's owner, never another's, and whether every word of the turn that supervisor is answering is that
     person's own.
   - The acting account's id is the owner key the call carries to the service's routes, and the service reaches

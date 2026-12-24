@@ -16,8 +16,9 @@ pub struct Person {
 }
 
 /// The person the session's holder `supervisor` acts for: the account agency registers as its owner, and never
-/// another's. Refused with the English sentence the caller reads, before anything of a mailbox is touched.
-pub async fn decide(settings: &Settings, supervisor: &str) -> Result<Person, String> {
+/// another's. The turn is judged by the calling `room` alone, and by every round where it is unknown. Refused
+/// with the English sentence the caller reads, before anything of a mailbox is touched.
+pub async fn decide(settings: &Settings, supervisor: &str, room: Option<i64>) -> Result<Person, String> {
   if supervisor.trim().is_empty() {
     return Err("the session names no one holding it, so the call has no person to act for".to_owned());
   }
@@ -26,7 +27,7 @@ pub async fn decide(settings: &Settings, supervisor: &str) -> Result<Person, Str
   let receiver = Receiver::new(&settings.receiver)
     .map_err(asked)?
     .keyed(declared::unit_key(settings, "agency").ok(), declared::own_key(settings).ok());
-  let acting = receiver.acting_for(supervisor).await.map_err(|why| match why {
+  let acting = receiver.acting_for(supervisor, room).await.map_err(|why| match why {
     Failure::Refused { .. } => format!("{supervisor} has no account of its own to act as: {why}"),
     other => asked(other),
   })?;

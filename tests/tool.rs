@@ -117,6 +117,8 @@ struct Reached {
 struct Asked {
   /// Each supervisor name the receiver was asked to act as, with the token it was asked with.
   acting: Vec<(String, String)>,
+  /// The room named in each question to the receiver, none where it named none.
+  rooms: Vec<Option<String>>,
   /// Each call the stand-in mail service saw.
   service: Vec<Reached>,
 }
@@ -471,8 +473,13 @@ async fn receiver(
     Turn::Unasked => None,
   };
 
+  let room = query.iter().find(|(name, _)| name == "room").map(|(_, value)| value.clone());
+
   acting_account(&headers, &query, RECEIVER_TOKEN, personal_round, |supervisor, token| {
-    asked.lock().expect("the record opens").acting.push((supervisor, token));
+    let mut asked = asked.lock().expect("the record opens");
+
+    asked.acting.push((supervisor, token));
+    asked.rooms.push(room);
   })
 }
 
@@ -572,6 +579,7 @@ fn record(asked: &Shared) -> Asked {
 
   Asked {
     acting: held.acting.clone(),
+    rooms: held.rooms.clone(),
     service: held.service.clone(),
   }
 }
@@ -677,6 +685,27 @@ async fn every_entry_asks_the_receiver_first_and_the_service_as_that_person_alon
     ],
     "every entry asks its own route, under the route's own names and fields"
   );
+}
+
+#[tokio::test]
+async fn the_receiver_is_asked_of_the_room_the_call_comes_from() {
+  let (asked, root) = stand_ins("room", Turn::Own).await;
+  let arguments = json!({ "accountName": "box", "messageId": "m1" });
+
+  std::fs::write(
+    root.join("run.json"),
+    json!({ "person": false, "env": { "BMO_RUN_CHAT": "-910" } }).to_string(),
+  )
+  .expect("the run is written");
+
+  let mut placed: Value =
+    serde_json::from_str(&call(&root, "mail_message", "u60", arguments.clone())).expect("the call reads");
+
+  placed["session"]["labels"] = json!({ "place": root });
+  lines(&answer(&placed.to_string(), morning()).await);
+  lines(&answer(&call(&root, "mail_message", "u60", arguments), morning()).await);
+
+  assert_eq!(record(&asked).rooms, vec![Some("-910".to_owned()), None]);
 }
 
 #[tokio::test]

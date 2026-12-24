@@ -4,9 +4,9 @@
 //! the plumbing here knows none of them by name.
 //!
 //! Every call acts for one person, decided here once before an entry runs: the session record's holder, asked
-//! of the receiver for its own account, for whose words the turn it is answering holds, and for the standing
-//! that account holds on the machine (`person`). An entry takes no argument naming a person, an account or an
-//! owner key, and none of its schemas offers one.
+//! of the receiver for its own account, for whose words the turn it is answering in the calling room holds, and
+//! for the standing that account holds on the machine (`person`). An entry takes no argument naming a person,
+//! an account or an owner key, and none of its schemas offers one.
 
 pub mod person;
 pub mod reading;
@@ -41,8 +41,9 @@ pub const PROTOCOL: u32 = 1;
 /// The record's variable naming the data root.
 pub const DATA_ROOT_VARIABLE: &str = "BMO_DATA_DIR";
 
-/// One session's record, as much of it as the tool reads: who holds it, and where the deployment's settings
-/// stand. The holder is written by the issuer of the session and no argument names another.
+/// One session's record, as much of it as the tool reads: who holds it, where the deployment's settings stand,
+/// and the place its room is read from. The holder is written by the issuer of the session and no argument
+/// names another.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Session {
@@ -50,6 +51,8 @@ struct Session {
   holder_name: String,
   #[serde(default)]
   variables: BTreeMap<String, String>,
+  #[serde(default)]
+  labels: serde_json::Map<String, Value>,
 }
 
 /// One call as the host hands it.
@@ -295,7 +298,8 @@ pub async fn answer(input: &str, now: DateTime<Utc>) -> Value {
     Ok(settings) => settings,
     Err(why) => return failure(&format!("{why}")),
   };
-  let person = match person::decide(&settings, &handed.session.holder_name).await {
+  let room = receiver_client::calling_room(&handed.session.variables, &handed.session.labels);
+  let person = match person::decide(&settings, &handed.session.holder_name, room).await {
     Ok(person) => person,
     Err(why) => return refusal(&why),
   };
