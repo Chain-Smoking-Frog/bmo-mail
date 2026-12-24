@@ -15,7 +15,7 @@
       </div>
     </template>
     <template #body>
-      <MailComposeForm v-model="draft" v-bind="formProps" @send="send" @discard="discard" @from="switchFrom" @attach="attach" @failed="failure = $event" @rewritten="onRewritten" @keep="keepWritten" @reopen="openChanged" />
+      <MailComposeForm ref="form" v-model="draft" v-bind="formProps" @focusin="place.note" @send="send" @discard="discard" @from="switchFrom" @attach="attach" @failed="failure = $event" @rewritten="onRewritten" @keep="keepWritten" @reopen="openChanged" />
     </template>
   </UDrawer>
 
@@ -35,7 +35,7 @@
       </div>
     </template>
     <template #body>
-      <MailComposeForm v-model="draft" v-bind="formProps" @send="send" @discard="discard" @from="switchFrom" @attach="attach" @failed="failure = $event" @rewritten="onRewritten" @keep="keepWritten" @reopen="openChanged" />
+      <MailComposeForm ref="form" v-model="draft" v-bind="formProps" @focusin="place.note" @send="send" @discard="discard" @from="switchFrom" @attach="attach" @failed="failure = $event" @rewritten="onRewritten" @keep="keepWritten" @reopen="openChanged" />
     </template>
   </UModal>
 
@@ -61,7 +61,7 @@
         <UButton color="neutral" variant="ghost" size="sm" square icon="i-material-symbols-close" :aria-label="$t('common.action.close')" @click="close" />
       </UTooltip>
     </div>
-    <MailComposeForm v-show="!minimized" v-model="draft" v-bind="formProps" @send="send" @discard="discard" @from="switchFrom" @attach="attach" @failed="failure = $event" @rewritten="onRewritten" @keep="keepWritten" @reopen="openChanged" />
+    <MailComposeForm ref="form" v-show="!minimized" v-model="draft" v-bind="formProps" @focusin="place.note" @send="send" @discard="discard" @from="switchFrom" @attach="attach" @failed="failure = $event" @rewritten="onRewritten" @keep="keepWritten" @reopen="openChanged" />
   </section>
   </Teleport>
 </template>
@@ -75,6 +75,7 @@ import { mailFailure, refusalCode } from "../domain/mail-refusals";
 import { mailApi } from "../domain/mail-api";
 import { changedParts, receiptWritten, stillAsked, stillShown } from "../domain/mail-draft";
 import { stillHeld, withPictureData, withPictureNames } from "../domain/mail-pictures";
+import { useWritingPlace } from "../domain/mail-writing-place";
 
 import type { Draft, DraftPatch, MailAccount, MailSend } from "../../shared/mail";
 import type { Ref } from "vue";
@@ -108,6 +109,13 @@ const minimized = ref(false);
 const maximized = ref(false);
 const draft = ref<Draft | null>(null) as Ref<Draft>;
 const sending = ref(false);
+// The composer is on its way out: what is written is being saved, or its draft thrown away.
+const closing = ref(false);
+// The draft is being read again, to take the place of what is written here.
+const reading = ref(false);
+// While any of the three lasts, what is written would not go with the mail or would be thrown away unseen.
+const busy = computed(() => sending.value || closing.value || reading.value);
+const place = useWritingPlace(useTemplateRef<{ $el: HTMLElement }>("form"), busy, open);
 const uploading = ref(false);
 const status = ref("");
 const failure = ref("");
@@ -133,6 +141,7 @@ const formProps = computed(() => ({
   accounts: props.accounts,
   api: api.value,
   sending: sending.value,
+  busy: busy.value,
   uploading: uploading.value,
   status: status.value,
   failure: failure.value,
@@ -143,7 +152,6 @@ const formProps = computed(() => ({
 // The docked panel is drawn by this screen rather than by the component library, so it is not
 // among what the back gesture finds on the page by itself and says here that it stands. The gesture lets go of
 // what it closes, so a panel that is closing does not stand, and one kept open stands anew.
-const closing = ref(false);
 const docked = computed({
   get: () => open.value && !closing.value && !props.narrow && !maximized.value,
   set: (value: boolean) => {
@@ -340,16 +348,18 @@ async function close(): Promise<void> {
 
   closing.value = true;
 
-  if ((await save()) === "changed") {
-    minimized.value = false;
-    if (draggedShut) drawn.value += 1;
-    await nextTick();
-  } else {
-    open.value = false;
+  try {
+    if ((await save()) === "changed") {
+      minimized.value = false;
+      if (draggedShut) drawn.value += 1;
+      await nextTick();
+    } else {
+      open.value = false;
+    }
+  } finally {
+    draggedShut = false;
+    closing.value = false;
   }
-
-  draggedShut = false;
-  closing.value = false;
 }
 
 // The drawer's grabber let go: the drawer stands, or goes and says so through its open state next.
@@ -380,15 +390,17 @@ async function keepWritten(): Promise<void> {
 
 // The draft as it was changed elsewhere, in place of what is written here.
 async function openChanged(): Promise<void> {
-  if (written() && !(await askDiscard(t))) return;
+  reading.value = true;
 
-  await write(async () => {
-    try {
-      show(await api.value.openDraft(draft.value.id));
-    } catch (error) {
-      failure.value = mailFailure(t, error, t("mail.error.draft_open_failed"));
-    }
-  });
+  try {
+    if (written() && !(await askDiscard(t))) return;
+
+    await write(async () => show(await api.value.openDraft(draft.value.id)));
+  } catch (error) {
+    failure.value = mailFailure(t, error, t("mail.error.draft_open_failed"));
+  } finally {
+    reading.value = false;
+  }
 }
 
 function minimize(): void {
@@ -511,6 +523,9 @@ async function send(): Promise<void> {
   sending.value = true;
   failure.value = "";
 
+  // Whether the service was asked to send: a call that got no answer may have been carried out all the same.
+  let asked = false;
+
   try {
     const made = await write(async () => {
       if (changed.value !== null) return null;
@@ -518,6 +533,7 @@ async function send(): Promise<void> {
       const accepted = new Set<string>();
 
       return held(async () => {
+        asked = false;
         await saveWritten();
 
         const missing = seen.value?.missingPictures ?? [];
@@ -528,6 +544,8 @@ async function send(): Promise<void> {
 
           for (const name of missing) accepted.add(name);
         }
+
+        asked = true;
 
         return api.value.send(draft.value.id, revision(), missing);
       });
@@ -540,7 +558,7 @@ async function send(): Promise<void> {
     open.value = false;
     emit("sent", account.value, made);
   } catch (error) {
-    refused(error, t("mail.error.not_sent"));
+    refused(error, t(asked ? "mail.error.send_unanswered" : "mail.error.not_sent"));
   } finally {
     sending.value = false;
   }

@@ -166,6 +166,7 @@
       "no-recipients": "至少需要一位收件人。",
       "no-route": "邮件服务不处理此请求。",
       "not_sent": "无法发送。",
+      "send_unanswered": "没有收到响应，无法确认邮件是否已发送。请查看已发送邮件。",
       "not_spam_failed": "无法移到收件箱。",
       "not-found": "未找到。",
       "not-offered": "此账户无法执行此操作。",

@@ -163,6 +163,15 @@ export function pageQuery(view: MailViewKey, words: string, unreadOnly: boolean,
   return ask;
 }
 
+// How long the service is waited for with a draft in hand: what a slow mail server takes, and what is sent going at a
+// slow line's pace. Past it the call has failed, so the composer never stands closed to writing for good.
+const DRAFT_ANSWER_MS = 60_000;
+const SLOW_BYTES_PER_MS = 50;
+
+function patience(bytes: number): number {
+  return DRAFT_ANSWER_MS + bytes / SLOW_BYTES_PER_MS;
+}
+
 function readAsBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -180,8 +189,8 @@ function readAsBase64(file: File): Promise<string> {
 export function mailApi(account: string) {
   const at = (path: string) => mailAddress(`/accounts/${segment(account)}${path}`);
   const items = async <T>(path: string, query?: Record<string, string | number | undefined>) => (await $fetch<Page<T>>(at(path), { query })).items;
-  const body = <T>(method: "POST" | "PUT" | "PATCH", path: string, sent?: unknown) => $fetch<T>(at(path), { method, body: sent as Record<string, unknown> });
-  const remove = (path: string) => $fetch(at(path), { method: "DELETE" });
+  const body = <T>(method: "POST" | "PUT" | "PATCH", path: string, sent?: unknown, timeout?: number) => $fetch<T>(at(path), { method, body: sent as Record<string, unknown>, timeout });
+  const remove = (path: string, timeout?: number) => $fetch(at(path), { method: "DELETE", timeout });
 
   // One message changed; the answer is the message as it now stands, under its new id where it moved, or
   // null where the server did not say where it landed.
@@ -196,7 +205,7 @@ export function mailApi(account: string) {
   }
 
   // A draft whole, with the bytes of the pictures its body names.
-  const openDraft = (id: string) => $fetch<Draft>(at(`/drafts/${segment(id)}`), { query: { pictureData: true } });
+  const openDraft = (id: string) => $fetch<Draft>(at(`/drafts/${segment(id)}`), { query: { pictureData: true }, timeout: DRAFT_ANSWER_MS, retry: false });
 
   return {
     folders: () => items<MailFolder>("/folders"),
@@ -248,23 +257,28 @@ export function mailApi(account: string) {
     // A draft started: new, a reply to the message, to all of its recipients, or a forward of it. The answer to a
     // start holds neither its revision nor a picture's bytes, so the draft is read once more.
     startDraft: async (kind: "new" | "reply" | "reply-all" | "forward", message?: MailMessage) => {
-      const started = await body<Draft>("POST", "/drafts", kind === "new" || message === undefined ? {} : kind === "forward" ? { forward: message.id } : { replyTo: message.id, replyAll: kind === "reply-all" });
+      const started = await body<Draft>("POST", "/drafts", kind === "new" || message === undefined ? {} : kind === "forward" ? { forward: message.id } : { replyTo: message.id, replyAll: kind === "reply-all" }, DRAFT_ANSWER_MS);
 
       return openDraft(started.id);
     },
     openDraft,
     // A change, a file attached and a send each name the revision last read, and are refused where the draft is no
     // longer that.
-    saveDraft: (id: string, revision: string, patch: DraftPatch) => body<Draft>("PATCH", `/drafts/${segment(id)}`, { ...patch, revision } satisfies DraftPatch),
+    saveDraft: (id: string, revision: string, patch: DraftPatch) => body<Draft>("PATCH", `/drafts/${segment(id)}`, { ...patch, revision } satisfies DraftPatch, patience(patch.body?.length ?? 0)),
     attach: async (id: string, revision: string, file: File) =>
-      body<Draft>("POST", `/drafts/${segment(id)}/attachments`, {
-        name: file.name,
-        mediaType: file.type === "" ? "application/octet-stream" : file.type,
-        content: await readAsBase64(file),
-        revision,
-      } satisfies NewDraftAttachment),
-    discardDraft: (id: string) => remove(`/drafts/${segment(id)}`),
-    send: (draftId: string, revision: string, acceptMissingPictures: string[]) => body<MailSend>("POST", "/sends", { draftId, sendAt: null, revision, acceptMissingPictures } satisfies NewMailSend),
+      body<Draft>(
+        "POST",
+        `/drafts/${segment(id)}/attachments`,
+        {
+          name: file.name,
+          mediaType: file.type === "" ? "application/octet-stream" : file.type,
+          content: await readAsBase64(file),
+          revision,
+        } satisfies NewDraftAttachment,
+        patience(file.size),
+      ),
+    discardDraft: (id: string) => remove(`/drafts/${segment(id)}`, DRAFT_ANSWER_MS),
+    send: (draftId: string, revision: string, acceptMissingPictures: string[]) => body<MailSend>("POST", "/sends", { draftId, sendAt: null, revision, acceptMissingPictures } satisfies NewMailSend, DRAFT_ANSWER_MS),
     sendState: (id: string) => $fetch<MailSend>(at(`/sends/${segment(id)}`)),
     cancelSend: (id: string) => remove(`/sends/${segment(id)}`),
     sendReceipt: (message: MailMessage) => body<{ messageId: string; sent: boolean }>("POST", "/receipts", { messageId: message.id }),
