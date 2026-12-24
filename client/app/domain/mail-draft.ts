@@ -7,11 +7,14 @@ export type DraftPart = "recipients" | "subject" | "body" | "attachments";
 
 type Attachments = Draft["attachments"];
 
+// The place of the attachments' digest in a revision (docs/api.md, 「Writing」).
+const FILES_DIGEST = 3;
+
 const HELD: Record<DraftPart, (draft: Draft) => unknown> = {
   recipients: ({ to, cc, bcc }) => [to, cc, bcc].map((list) => list.map((one) => [one.name ?? null, one.address])),
   subject: ({ subject }) => subject,
   body: ({ body }) => body,
-  attachments: ({ attachments }) => attachments.map((one) => [one.name, one.mediaType, one.size]),
+  attachments: ({ attachments, revision }) => [attachments.map((one) => [one.name, one.mediaType, one.size]), revision?.split(".")[FILES_DIGEST]],
 };
 
 // The parts that differ. None does where only the pictures the body names came or went.

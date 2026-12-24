@@ -427,7 +427,9 @@ labels; one more is refused 422 `too-many-labels`.
   by writing that picture as a `data:` address or taking it out of the body.
 - **A draft's revision** stands for its recipients, subject, body with its pictures, and attachments as a read of the draft
   answers them: `GET .../drafts/{draftId}` fills it, and a change or an attachment that names one answers the saved
-  draft's own; every other answer holds null. A send that names it goes only while those four are unchanged.
+  draft's own; every other answer holds null. A send that names it goes only while those four are unchanged. It is
+  written as four digests joined by `.`, in that order, so two revisions tell which of the four differ; the
+  attachments' is of their names, types and bytes. `receiptRequested` is in none of them.
 - **A change or an attachment that names a `revision`** is made only while the draft is still that: a draft that
   changed is refused 422 `draft-changed`, as a send is, and nothing of it is changed. One that names none is made on
   the draft as it stands.

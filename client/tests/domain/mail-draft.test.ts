@@ -47,6 +47,13 @@ test("each part another client changed is named", () => {
   expect(changedParts(seen, { ...seen, subject: "Another", attachments: [] })).toEqual(["subject", "attachments"]);
 });
 
+test("a file replaced by one of the same name, type and size is a change of the attachments", () => {
+  const read = { ...seen, revision: "1a.2b.3c.4d" };
+
+  expect(changedParts(read, { ...read, revision: "1a.2b.3c.5e" })).toEqual(["attachments"]);
+  expect(changedParts(read, { ...read, pictures: [], attachments: [file("2")], revision: "1a.2b.9f.4d" })).toEqual([]);
+});
+
 test("a save writes the read-receipt switch only where the person turned it", () => {
   expect(receiptWritten(false, false)).toBeUndefined();
   expect(receiptWritten(true, true)).toBeUndefined();
