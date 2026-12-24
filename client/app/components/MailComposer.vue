@@ -69,7 +69,7 @@
 import { useBackClose } from "bmo-ui/app/domain/layers";
 import { mailFailure } from "../domain/mail-refusals";
 import { mailApi } from "../domain/mail-api";
-import { withPictureData, withPictureNames } from "../domain/mail-pictures";
+import { lacksShown, savePictured, showsPicture, stillHeld, withPictureData } from "../domain/mail-pictures";
 
 import type { Draft, DraftPatch, MailAccount, MailSend } from "../../shared/mail";
 import type { Ref } from "vue";
@@ -147,38 +147,44 @@ function write<T>(work: () => Promise<T>): Promise<T> {
   return done;
 }
 
-async function save(): Promise<void> {
+// Takes on what a write's answer says of the copy now standing, whatever was written meanwhile: its attachments, and
+// of the pictures held before the write those it still holds, which the next save names.
+function stands(held: Draft["pictures"], saved: Draft): void {
+  if (draft.value?.id !== saved.id) return;
+
+  draft.value = { ...draft.value, pictures: stillHeld(held, saved), attachments: saved.attachments, changedAt: saved.changedAt };
+}
+
+// Saves what is written and not saved yet; answers whether the draft on the server now holds it.
+async function save(): Promise<boolean> {
   if (draft.value === null || snapshot(draft.value) === savedText) {
-    return;
+    return true;
   }
 
   const id = draft.value.id;
   const sent = patchOf(draft.value);
   const text = snapshot(draft.value);
 
-  await write(async () => {
+  return write(async () => {
     status.value = t("mail.status.saving");
 
     try {
       // A picture the last answer still held is named; one taken out and brought back goes as its bytes.
       const held = draft.value?.id === id ? draft.value.pictures : [];
-      const saved = await api.value.saveDraft(id, { ...sent, body: withPictureNames(sent.body ?? "", held) });
 
-      // The parts and the pictures of the copy now standing are what the next save keeps, whatever was written
-      // meanwhile.
-      if (draft.value?.id === id) {
-        const pictures = held.filter((one) => saved.pictures.some((kept) => kept.contentId === one.contentId));
-
-        draft.value = { ...draft.value, pictures, attachments: saved.attachments, changedAt: saved.changedAt };
-      }
+      await savePictured((patch) => api.value.saveDraft(id, patch), sent, held, (saved) => stands(held, saved));
 
       savedText = text;
       status.value = t("mail.status.draft_saved");
       failure.value = "";
       emit("saved", account.value);
+
+      return true;
     } catch (error) {
       status.value = "";
       failure.value = mailFailure(t, error, t("mail.error.draft_failed"));
+
+      return false;
     }
   });
 }
@@ -255,8 +261,11 @@ async function attach(files: File[]): Promise<void> {
       const saved = await write(() => api.value.attach(id, file));
 
       if (draft.value?.id === id) {
-        draft.value = { ...draft.value, attachments: saved.attachments, changedAt: saved.changedAt };
-        savedText = snapshot(draft.value);
+        const held = draft.value.pictures;
+
+        stands(held, saved);
+        // A picture the draft has lost is brought back by the next save.
+        savedText = lacksShown(held, saved) ? "" : snapshot(draft.value);
       }
     }
   } catch (error) {
@@ -320,7 +329,13 @@ async function send(): Promise<void> {
   failure.value = "";
 
   try {
-    await save();
+    // Another client may have taken a picture off since the last save, so a draft that shows one is saved again
+    // though nothing was written, unless a save still under way does it.
+    if (showsPicture(draft.value.body)) savedText = "";
+
+    await writing;
+
+    if (!(await save())) return;
 
     const id = draft.value.id;
     const held = await write(() => api.value.send(id));

@@ -673,12 +673,17 @@ submission server, with its drafts kept in the store.
   encoded message stays under the server's `SIZE`; a file past that is refused.
 - **Drafts are saved as the writing goes** — a few seconds after typing stops, and when the
   composer closes. A save writes the new draft first and deletes the one it replaces afterwards, so
-  a failed save never loses the older copy. A reopened draft is parsed back into the composer
-  with its attachments, a part's filename, where absent, being `attachment`. A saved draft whose message names no From keeps none: it is refused where a message
-  ID or a send needs the sender, and the composer offers the accounts to start it from.
-- **Sending** saves the draft, then the send waits in the service for the account's undo span, ten
-  seconds until the settings say otherwise, while a notice on the island offers undo send for exactly
-  that long. Taking it back reopens the draft. After the wait the service sends it over submission,
+  a failed save never loses the older copy. The composer names each picture the draft holds and sends
+  the bytes of any other. Where the answer says the draft lacks a picture the editor shows, one another
+  client took off meanwhile, the same save goes once more with every picture's bytes, and never a third
+  time. A reopened draft is parsed back into the composer with its attachments, a part's filename, where
+  absent, being `attachment`. A saved draft whose message names no From keeps none: it is refused where a
+  message ID or a send needs the sender, and the composer offers the accounts to start it from.
+- **Sending** saves the draft first, one that shows a picture even where nothing was written since its
+  last save. The mail waits for a save still under way and does not go where one failed. Then the send
+  waits in the service for the account's undo span, ten seconds until the settings say otherwise, while a
+  notice on the island offers undo send for exactly that long. Taking it back reopens the draft. After the
+  wait the service sends it over submission,
   appends the copy to the sent folder read where the account has one (a POP3 account has none), deletes
   the draft and records the recipients as known addresses. A service that stops during the wait leaves
   the draft in drafts, never a half-sent message. A send that names the revision of a read goes only while

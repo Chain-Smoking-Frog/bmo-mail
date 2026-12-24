@@ -12,6 +12,7 @@ import type {
   MailMessage,
   MailMessagePatch,
   MailRule,
+  MailSend,
   MailServer,
   MailServerPatch,
   MailSettings,
@@ -62,6 +63,12 @@ export interface StandIn {
   drafts: Draft[];
   // What a draft the screen starts holds beside a new message's empty fields, as a reply or a forward does.
   starting: Partial<Draft>;
+  // The changes of a draft asked, as they were sent.
+  saves: DraftPatch[];
+  // Asked before a change of a draft is carried out, which waits for it and is refused where it answers false.
+  saving: (patch: DraftPatch) => boolean | Promise<boolean>;
+  // Each draft sent, as it stood then.
+  sent: Draft[];
   // The owner's accounts, the one above first.
   accounts: MailAccount[];
   // The servers the owner reaches, in the order the service answers them.
@@ -112,6 +119,9 @@ export function standIn(): StandIn {
     known: [],
     drafts: [],
     starting: {},
+    saves: [],
+    saving: () => true,
+    sent: [],
     accounts: [{ ...ACCOUNT_BODY }],
     servers: [
       server(1, "imap", "imap.example.com", 993, "tls", COMPANY_HOLDER, 4),
@@ -263,6 +273,36 @@ function renumber(rules: MailRule[]): MailRule[] {
 
 type Answer = { status: number; body?: unknown };
 
+function sendOf(id: string, draftId: string, state: MailSend["state"]): MailSend {
+  return { id, accountName: ACCOUNT, draftId, state, sendAt: Date.UTC(2026, 10, 1, 9) };
+}
+
+// A picture as a draft holds it, named by its type and its bytes alone as the service names one.
+export function pictureOf(mediaType: string, content: string): Draft["pictures"][number] {
+  return { contentId: `picture.${Bun.hash(`${mediaType} ${content}`).toString(16)}@inline.invalid`, name: "image.png", mediaType, size: atob(content).length, content };
+}
+
+// A draft's change carried out as the service carries it out: a picture written as its bytes is held and named, one
+// whose name is gone from the body is let go, and a name no picture held has is listed.
+function change(draft: Draft, patch: DraftPatch): void {
+  Object.assign(draft, patch);
+
+  const held = [...draft.pictures];
+
+  draft.body = draft.body.replace(/src="data:([^;"]+);base64,([^"]*)"/g, (_, mediaType: string, content: string) => {
+    const picture = pictureOf(mediaType, content);
+
+    if (!held.some((one) => one.contentId === picture.contentId)) held.push(picture);
+
+    return `src="cid:${picture.contentId}"`;
+  });
+
+  const names = [...new Set([...draft.body.matchAll(/src="cid:([^"]*)"/g)].map((one) => one[1]!))];
+
+  draft.pictures = held.filter((one) => names.includes(one.contentId!));
+  draft.missingPictures = names.filter((name) => !held.some((one) => one.contentId === name));
+}
+
 // A draft as the service answers it: its pictures' bytes come only with the read that asks for them.
 function answered(draft: Draft, pictureData: boolean): Draft {
   return pictureData ? draft : { ...draft, pictures: draft.pictures.map((one) => ({ ...one, content: null })) };
@@ -326,13 +366,22 @@ function answer(state: StandIn, method: string, path: string, query: URLSearchPa
 
     if (found === undefined) return { status: 404, body: { code: "not-found", error: "No such draft." } };
 
-    if (method === "PATCH") {
-      Object.assign(found, sent as DraftPatch);
-      found.pictures = found.pictures.filter((one) => found.body.includes(`cid:${one.contentId}`));
-    }
+    if (method === "PATCH") change(found, sent as DraftPatch);
 
     return { status: 200, body: answered(found, method === "GET" && query.get("pictureData") === "true") };
   }
+
+  if (method === "POST" && what === "sends" && id === undefined) {
+    const found = state.drafts.find((one) => one.id === (sent as { draftId: string }).draftId);
+
+    if (found === undefined) return { status: 404, body: { code: "not-found", error: "No such draft." } };
+
+    state.sent.push(structuredClone(found));
+
+    return { status: 201, body: sendOf(`s${state.sent.length}`, found.id, "waiting") };
+  }
+
+  if (method === "GET" && what === "sends" && id !== undefined) return { status: 200, body: sendOf(id, state.sent[0]!.id, "sent") };
 
   if (method === "GET" && what === "messages" && id === undefined) {
     const folderName = query.get("folderName");
@@ -400,7 +449,15 @@ export async function standBehind(context: BrowserContext, state: StandIn): Prom
       if (path === "/events") return route.fulfill({ status: 200, contentType: "text/event-stream", body: ": open\n\n" });
 
       const body = request.postData();
-      const given = answer(state, request.method(), path, url.searchParams, body === null ? undefined : JSON.parse(body));
+      const sent: unknown = body === null ? undefined : JSON.parse(body);
+
+      if (request.method() === "PATCH" && path.startsWith(`/accounts/${ACCOUNT}/drafts/`)) {
+        state.saves.push(sent as DraftPatch);
+
+        if (!(await state.saving(sent as DraftPatch))) return route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ code: "upstream-failed", error: "The server did not answer." }) });
+      }
+
+      const given = answer(state, request.method(), path, url.searchParams, sent);
 
       if (given === null) {
         state.unanswered.push(`${request.method()} ${path}`);

@@ -2,15 +2,17 @@
 // 「Writing」 and 「Filters and spam」), driven in Chromium against a stand-in of the service on one standing
 // screen: servers and an account added and a server in use not removed, mail moved and labelled by the toolbar
 // and by dragging, a rule's place in the order, changed settings asked about before they close, the recipient
-// fields, a reply's new text kept apart from its quote, and an account that moves no mail moving none.
+// fields, a reply's new text kept apart from its quote and its pictures whole as it is sent, and an account that
+// moves no mail moving none.
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import words from "../../i18n/locales/ko.json";
 import { CLOSING_MS, STANDING_MS, drivingBound } from "../support/bounds";
-import { ACCOUNT, UNREACHED_HOST, standBehind, standIn } from "../support/mail-stand-in";
+import { ACCOUNT, UNREACHED_HOST, pictureOf, standBehind, standIn } from "../support/mail-stand-in";
 import { standScreen } from "../support/screen";
 
+import type { Draft } from "../../shared/mail";
 import type { StandIn } from "../support/mail-stand-in";
 import type { Screen } from "../support/screen";
 import type { Locator, Page } from "playwright-core";
@@ -309,29 +311,47 @@ test("a recipient field makes addresses of what is typed, pasted or found, and B
   });
 }, drivingBound(1));
 
+const QUOTED = pictureOf("image/png", btoa("picture bytes"));
+
+// What a draft started as a reply holds, its quote showing the picture `shown` names.
+function replying(shown: string, pictures: Draft["pictures"], missingPictures: string[]): Partial<Draft> {
+  return {
+    kind: "reply",
+    to: [{ name: null, address: "sender-m1@example.com" }],
+    subject: "Re: First note",
+    body: `<div data-lead><p></p></div><p>-- </p><p>The signature</p><p>Someone wrote:</p><blockquote><p>The question</p><img src="cid:${shown}"></blockquote>`,
+    pictures,
+    missingPictures,
+  };
+}
+
+// The reply to the first message opened, the page's clock in the test's hand and past the moment the composer takes
+// the editor's own rewrite of the draft as its settling, not as writing; answers the place for the new text.
+async function reply(page: Page): Promise<Locator> {
+  await page.clock.install();
+  await visit(page, "inbox");
+  await rows(page).first().click();
+  await page.locator(`button[aria-label="${words.mail.action.reply}"]`).first().click();
+
+  const place = page.locator(".ProseMirror [data-lead] p").first();
+
+  await place.waitFor();
+  await page.clock.fastForward(2_000);
+
+  return place;
+}
+
+const sendButton = (page: Page) => page.getByRole("button", { name: words.mail.action.send, exact: true });
+
 test("text written in a reply is saved in the place for it, the signature and the quoted picture under it", async () => {
-  const content = btoa("picture bytes");
   const state = standIn();
 
-  state.starting = {
-    kind: "reply",
-    subject: "Re: First note",
-    body: `<div data-lead><p></p></div><p>-- </p><p>The signature</p><p>Someone wrote:</p><blockquote><p>The question</p><img src="cid:picture.1"></blockquote>`,
-    pictures: [{ contentId: "picture.1", name: "image1.png", mediaType: "image/png", size: 13, content }],
-  };
+  state.starting = replying(QUOTED.contentId!, [QUOTED], []);
 
   await onScreen(state, WIDE, async (page) => {
-    await page.clock.install();
-    await visit(page, "inbox");
-    await rows(page).first().click();
-    await page.locator(`button[aria-label="${words.mail.action.reply}"]`).first().click();
+    const place = await reply(page);
 
-    const place = page.locator(".ProseMirror [data-lead] p").first();
-
-    await place.waitFor();
-    expect(await page.locator(".ProseMirror blockquote img").getAttribute("src")).toBe(`data:image/png;base64,${content}`);
-    // Past the moment the composer takes the editor's own rewrite of the draft as its settling, not as writing.
-    await page.clock.fastForward(2_000);
+    expect(await page.locator(".ProseMirror blockquote img").getAttribute("src")).toBe(`data:image/png;base64,${QUOTED.content}`);
     await place.click();
     await page.keyboard.press("Backspace");
     await page.keyboard.type("An answer");
@@ -342,8 +362,78 @@ test("text written in a reply is saved in the place for it, the signature and th
 
     expect(lead).toMatch(/^<div data-lead=""><p[^>]*>An answer<\/p>$/);
     expect(below).toMatch(/The signature.*<blockquote>.*The question/);
-    expect(below).toContain('src="cid:picture.1"');
+    expect(below).toContain(`src="cid:${QUOTED.contentId}"`);
     expect(below).not.toContain("data:");
+  });
+}, drivingBound(2));
+
+// How many of the saves asked carried a picture as its bytes.
+const asBytes = (state: StandIn) => state.saves.filter((one) => one.body?.includes("data:")).length;
+
+test("a picture taken off a draft elsewhere is saved again with its bytes before the mail goes", async () => {
+  const state = standIn();
+  let letGo = () => {};
+  const held = new Promise<boolean>((resolve) => (letGo = () => resolve(true)));
+
+  state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+  state.saving = (patch) => (patch.body?.includes("data:") ? held : true);
+
+  await onScreen(state, WIDE, async (page) => {
+    const place = await reply(page);
+
+    state.drafts[0]!.pictures = [];
+    await place.click();
+    await page.keyboard.type("An answer");
+    await page.clock.fastForward(4_000);
+    await saved(() => asBytes(state) === 1);
+
+    // Send is pressed while the save that brings the picture back is still under way.
+    await sendButton(page).click();
+    expect(state.sent).toEqual([]);
+    letGo();
+    await saved(() => state.sent.length === 1);
+
+    expect(state.sent[0]!.body).toContain("An answer");
+    expect(state.sent[0]!.pictures).toEqual([QUOTED]);
+    expect(state.sent[0]!.missingPictures).toEqual([]);
+    expect(state.saves.length).toBe(2);
+  });
+}, drivingBound(2));
+
+test("no mail goes where the save that brings a picture back fails, though nothing was written", async () => {
+  const state = standIn();
+
+  state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+  state.saving = (patch) => !patch.body?.includes("data:");
+
+  await onScreen(state, WIDE, async (page) => {
+    await reply(page);
+    state.drafts[0]!.pictures = [];
+    await sendButton(page).click();
+    await page.getByText(words.mail.error["upstream-failed"]).first().waitFor();
+    expect(asBytes(state)).toBe(1);
+    expect(state.sent).toEqual([]);
+
+    state.saving = () => true;
+    await sendButton(page).click();
+    await saved(() => state.sent.length === 1);
+    expect(state.sent[0]!.pictures).toEqual([QUOTED]);
+  });
+}, drivingBound(2));
+
+test("a picture the quoted original never held is not saved again", async () => {
+  const state = standIn();
+
+  state.starting = replying("lost@example.com", [], ["lost@example.com"]);
+
+  await onScreen(state, WIDE, async (page) => {
+    await (await reply(page)).click();
+    await page.keyboard.type("An answer");
+    await sendButton(page).click();
+    await saved(() => state.sent.length === 1);
+
+    expect(state.sent[0]!.missingPictures).toEqual(["lost@example.com"]);
+    expect(state.saves.length).toBe(1);
   });
 }, drivingBound(2));
 
