@@ -746,6 +746,9 @@ pub struct Draft {
   /// The message ID of the message it answers or carries.
   pub original_id: Option<String>,
   pub changed_at: i64,
+  /// What a send names to go only while the draft is as this answer has it; null in every answer but a
+  /// draft's own read.
+  pub revision: Option<String>,
 }
 
 /// A draft's start.
@@ -838,6 +841,10 @@ pub struct NewSend {
   /// When it goes; after the account's undo span where null.
   #[serde(default)]
   pub send_at: Option<i64>,
+  /// The `revision` of the read the send was agreed on: the draft goes only while it is still that; sent as
+  /// it stands where left out.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub revision: Option<String>,
 }
 
 /// A read receipt to send.

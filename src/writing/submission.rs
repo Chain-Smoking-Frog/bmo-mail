@@ -21,6 +21,7 @@ use crate::mail::{Draft, DraftKind, FolderRole, MailAddress, MailRef};
 use crate::wire::Security;
 use crate::writing::compose::{Purpose, ResolvedAttachment, build_message, new_message_id, sender_of};
 use crate::writing::drafts::{PartSource, discard_draft, draft_named, resolve_attachments};
+use crate::writing::revision::DraftRevision;
 
 /// The span the SMTP client takes for each step of a conversation, given as one it never reaches: a step
 /// waits for the server's answer, and the connection's keep-alive probes break it where the server is gone
@@ -214,21 +215,29 @@ impl Outgoing {
   }
 }
 
-/// Builds the message a draft sends, its attachments read from where they stand. A draft with no recipient,
-/// a draft with no From header, and a message past the size the submission server takes, are refused.
+/// Builds the message a draft sends, its attachments read from where they stand. A draft that no longer has
+/// the revision expected, a draft with no recipient, a draft with no From header, and a message past the size
+/// the submission server takes, are refused.
 pub async fn outgoing(
   source: &dyn PartSource,
   staging: &Path,
   limit: Option<u64>,
   draft: &Draft,
+  expected: Option<&DraftRevision>,
 ) -> Result<Outgoing, MailFault> {
+  let attachments = resolve_attachments(source, staging, &draft.attachments).await?;
+
+  // Compared against the very bytes that go out, so nothing changes between the check and the send.
+  if let Some(expected) = expected {
+    expected.check(&DraftRevision::of(draft, &attachments))?;
+  }
+
   let recipients: Vec<_> = draft.to.iter().chain(&draft.cc).chain(&draft.bcc).cloned().collect();
 
   if recipients.is_empty() {
     return Err(Refused::rule("no-recipients", "a message to send has no recipient").into());
   }
 
-  let attachments = resolve_attachments(source, staging, &draft.attachments).await?;
   let sender = sender_of(draft)?.to_owned();
   let message_id = new_message_id(&sender);
   let at = chrono::Utc::now();
@@ -262,19 +271,20 @@ pub fn original_mark(draft: &Draft) -> Option<(&str, &'static str)> {
   }
 }
 
-/// Sends the draft a `Message-ID` names now, read where it stands at that moment, so a change made while the
-/// send waited goes with it; then keeps its copy in the sent folder, removes the draft and marks the message
-/// it answered or carried. Answers the recipients.
+/// Sends the draft a `Message-ID` names now, read where it stands at that moment: a change made while the
+/// send waited goes with it unless a revision is expected, which refuses it. Then keeps the copy in the sent
+/// folder, removes the draft and marks the message it answered or carried. Answers the recipients.
 pub async fn send_draft(
   session: &MailSession,
   smtp: &MailEndpoint,
   staging: &Path,
   limit: Option<u64>,
   draft_id: &str,
+  expected: Option<&DraftRevision>,
 ) -> Result<Vec<MailAddress>, MailFault> {
   let draft = draft_named(session, draft_id).await?;
   let at: MailRef = draft.saved.clone().ok_or_else(|| MailFault::server("the draft stands nowhere"))?;
-  let going = outgoing(session, staging, limit, &draft).await?;
+  let going = outgoing(session, staging, limit, &draft, expected).await?;
 
   submit(smtp, &session.account, &going.sender, &going.envelope(), &going.raw).await?;
 

@@ -18,9 +18,9 @@ use bmo_mail::secrets::Secrets;
 use bmo_mail::settings::Settings;
 use bmo_mail::store::Store;
 use bmo_mail::wire::{
-  DraftPatch, EventQuery, Mailbox, Message, MessagePatch, MessageQuery, NewAccount, NewDraft, NewLabel,
-  NewReceipt, NewRule, NewRuleRun, NewSend, NewServer, PartKind, Protocol, RuleMatching, Security,
-  SendState,
+  DraftPatch, EventQuery, Mailbox, Message, MessagePatch, MessageQuery, NewAccount, NewAttachment,
+  NewDraft, NewLabel, NewReceipt, NewRule, NewRuleRun, NewSend, NewServer, PartKind, Protocol,
+  RuleMatching, Security, Send, SendState,
 };
 use bmo_mail::wording::Wording;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -727,6 +727,7 @@ async fn a_reply_is_kept_as_a_draft_in_the_store_and_sent_over_submission() {
       &NewSend {
         draft_id: draft.id.clone(),
         send_at: Some(chrono::Utc::now().timestamp_millis()),
+        revision: None,
       },
     )
     .await
@@ -778,6 +779,101 @@ async fn a_reply_is_kept_as_a_draft_in_the_store_and_sent_over_submission() {
     answered.flags.contains(&"$MDNSent".to_owned()),
     "the receipt is marked on the message's row"
   );
+}
+
+#[tokio::test]
+async fn a_send_naming_a_revision_goes_only_while_the_draft_is_still_that() {
+  let fixture = fixture("revision", &[], false).await;
+  let client = &fixture.client;
+  let draft = client.create_draft("box", &NewDraft::default()).await.expect("a draft is kept");
+  let id = draft.id.as_str();
+  let write = |patch: DraftPatch| async move {
+    client.change_draft("box", id, &patch).await.expect("the draft is saved again")
+  };
+  let written = write(DraftPatch {
+    to: Some(vec![Mailbox {
+      name: None,
+      address: "someone@example.com".to_owned(),
+    }]),
+    subject: Some("Plan".to_owned()),
+    body: Some("<p>first</p>".to_owned()),
+    ..DraftPatch::default()
+  })
+  .await;
+  let attached = client
+    .attach(
+      "box",
+      &written.id,
+      &NewAttachment {
+        name: "notes.txt".to_owned(),
+        media_type: "text/plain".to_owned(),
+        content: "aGVsbG8gZmlsZQ==".to_owned(),
+      },
+    )
+    .await
+    .expect("the file is attached");
+  let read = || async {
+    let read = client.draft("box", &attached.id).await.expect("the draft reads");
+
+    read.revision.expect("a read of a draft answers its revision")
+  };
+  let send = |revision: String, wait_ms: i64| {
+    let new = NewSend {
+      draft_id: attached.id.clone(),
+      send_at: Some(chrono::Utc::now().timestamp_millis() + wait_ms),
+      revision: Some(revision),
+    };
+
+    async move { client.create_send("box", &new).await }
+  };
+  let ended = |made: Send| async move {
+    reached("the send ends", || async {
+      let now = client.send_of("box", &made.id).await.expect("the send reads");
+
+      (now.state != SendState::Waiting).then_some(now)
+    })
+    .await
+  };
+  let subject = |subject: &str| DraftPatch {
+    subject: Some(subject.to_owned()),
+    ..DraftPatch::default()
+  };
+  let before = read().await;
+
+  write(subject("Another plan")).await;
+
+  let Err(ClientFailure::Answered {
+    status: 422,
+    answer: Some(refused),
+    ..
+  }) = send(before, 0).await
+  else {
+    panic!("a draft changed after it was read is refused");
+  };
+
+  assert_eq!(refused.code, "draft-changed");
+  assert!(refused.error.ends_with(": subject"), "{}", refused.error);
+
+  let waiting = send(read().await, 1500).await.expect("the send is made");
+
+  write(DraftPatch {
+    body: Some("<p>second</p>".to_owned()),
+    ..DraftPatch::default()
+  })
+  .await;
+
+  let failed = ended(waiting).await;
+  let why = failed.failure.unwrap_or_default();
+
+  assert_eq!(failed.state, SendState::Failed);
+  assert!(why.ends_with(": body"), "{why}");
+  assert!(fixture.submitted.lock().unwrap().messages.is_empty(), "nothing went out");
+
+  // The draft stays, and unchanged since this read it goes.
+  let sent = ended(send(read().await, 0).await.expect("the send is made")).await;
+
+  assert_eq!(sent.state, SendState::Sent, "{:?}", sent.failure);
+  assert_eq!(fixture.submitted.lock().unwrap().messages.len(), 1);
 }
 
 #[tokio::test]

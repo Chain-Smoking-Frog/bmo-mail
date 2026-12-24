@@ -25,6 +25,7 @@ use crate::routes::downloads::Disposition;
 use crate::rules::RulesRun;
 use crate::wire::{AccountKind, FieldKind, Fields, MessageQuery, SignIn};
 use crate::wording::Wording;
+use crate::writing::revision::DraftRevision;
 
 pub use inventory;
 
@@ -134,8 +135,15 @@ pub trait Mailbox: Send + Sync {
   fn discard_draft<'a>(&'a self, draft_id: &'a str) -> Pending<'a, ()>;
   /// The largest message the account may send, where its server names one.
   fn sending_limit(&self) -> BoxFuture<'_, Option<u64>>;
-  /// Sends the draft a `Message-ID` names as it stands now, and answers its recipients.
-  fn send_draft<'a>(&'a self, draft_id: &'a str) -> Pending<'a, Vec<MailAddress>>;
+  /// A draft's revision, its attachments read from where they stand.
+  fn revision<'a>(&'a self, draft: &'a Draft) -> Pending<'a, DraftRevision>;
+  /// Sends the draft a `Message-ID` names as it stands now, and answers its recipients; where a revision is
+  /// expected, a draft that no longer has it is refused and stays.
+  fn send_draft<'a>(
+    &'a self,
+    draft_id: &'a str,
+    expected: Option<&'a DraftRevision>,
+  ) -> Pending<'a, Vec<MailAddress>>;
   /// Sends the read receipt a message asks for, in the service's own words, and marks it answered.
   fn send_receipt<'a>(&'a self, at: &'a MailRef, wording: &'a Wording) -> Pending<'a, ()>;
   /// Watches the inbox until told to stop (`docs/mail.md`, 「Connections and the watcher」).

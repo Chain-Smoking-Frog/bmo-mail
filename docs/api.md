@@ -389,7 +389,7 @@ labels; one more is refused 422 `too-many-labels`.
 | `PATCH /accounts/{accountName}/drafts/{draftId}` | any of `to`, `cc`, `bcc`, `subject`, `body`, `attachments`, `receiptRequested` | the draft, saved again |
 | `DELETE /accounts/{accountName}/drafts/{draftId}` | | 204 |
 | `POST /accounts/{accountName}/drafts/{draftId}/attachments` | `name`, `mediaType`, `content` (the bytes in base64) | 201, the draft with the file attached, saved again |
-| `POST /accounts/{accountName}/sends` | `draftId`, `sendAt?` | 201, the send |
+| `POST /accounts/{accountName}/sends` | `draftId`, `sendAt?`, `revision?` | 201, the send |
 | `GET /accounts/{accountName}/sends/{sendId}` | | the send |
 | `DELETE /accounts/{accountName}/sends/{sendId}` | | 204: the send is taken back and its draft stays |
 | `POST /accounts/{accountName}/receipts` | `messageId` | 201, `messageId` and `sent` |
@@ -402,7 +402,10 @@ labels; one more is refused 422 `too-many-labels`.
 - **A draft** is `id`, `accountName`, `kind` (`new`, `reply` or `forward`), `from` (the account's mailbox where it
   was started, null where a saved draft names no sender), `to`, `cc` and `bcc` (lists of mailboxes), `subject`, `body` (the HTML it is written in), `attachments`,
   `receiptRequested` (a read receipt is asked), `inReplyTo`, `references`, `originalId` (the message ID of the
-  message it answers or carries, or null) and `changedAt`.
+  message it answers or carries, or null), `changedAt` and `revision`.
+- **A draft's revision** stands for its recipients, subject, body and attachments as a read of the draft
+  answers them: only `GET .../drafts/{draftId}` fills it, and every other answer holds null. A send that
+  names it goes only while those four are unchanged.
 - **A draft's attachment** is `partId` (its part in the saved draft), `name`, `mediaType` and `size`. A change
   of `attachments` names the ones to keep by `partId`; a file is added by the attachments route. A file that
   would take the message past the size the submission server takes is refused 413 `too-large`.
@@ -413,11 +416,16 @@ labels; one more is refused 422 `too-many-labels`.
   and `failure` (the English sentence of why it failed, or null). `sendAt` null sends after the account's undo
   span, `undoSendMs`; a time already past sends at once; a time past the undo span from now is refused 422
   `send-too-late`. A draft with no recipient is refused 422 `no-recipients`, and one with no From header 422 `no-from`.
+- **A send that names a `revision`** is compared with the draft before it waits and again as it goes. A
+  draft that changed is refused 422 `draft-changed`, the error naming what changed among `recipients`,
+  `subject`, `body` and `attachments`; a change made during the wait ends the send `failed` with that
+  sentence, and the draft stays. A string no read answers is refused 400 `bad-request`. A send without one,
+  as a person makes it on the screen, sends the draft as it stands when it goes.
 - **A send waits in the service.** Taking it back while it waits keeps the draft; after it went, a taking
   back is refused 409 `conflict`. Once sent, the message goes over submission, its copy goes into the sent
   folder read where the account has one, the draft is deleted and the recipients become known addresses. A
-  send is kept for a minute after it ended, then answered 404; a service that stops while a send waits leaves
-  its draft in drafts.
+  sent or cancelled send is kept for a minute after it ended and a failed one for an hour, then answered 404;
+  a service that stops while a send waits leaves its draft in drafts.
 - **A POP3 account writes as any account does,** through every route here, over its submission server. Its
   drafts are kept in the store and stand in its drafts folder, and a message sent leaves no copy anywhere
   (`docs/mail.md`, 「A POP3 account」).
@@ -486,6 +494,7 @@ apply, and these of its own:
 | 422 | `no-recipients` | a draft to send has no recipient |
 | 422 | `no-from` | a draft to send, or to save under a new `Message-ID`, has no From header |
 | 422 | `send-too-late` | a send's `sendAt` is past the undo span from now |
+| 422 | `draft-changed` | the draft changed after the read a send's `revision` came from |
 | 422 | `no-receipt-asked` | the message asks for no read receipt |
 | 422 | `draft-not-placed` | the server did not say where it put a saved draft, and its `Message-ID` finds it nowhere |
 | 422 | `unknown-kind` | a body names a kind of account the service does not declare |

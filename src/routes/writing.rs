@@ -21,6 +21,7 @@ use crate::wire::{
 use crate::writing::addresses::suggest_addresses;
 use crate::writing::compose::{forward_draft, new_draft, reply_draft};
 use crate::writing::drafts::member;
+use crate::writing::revision::DraftRevision;
 use crate::writing::send::{SEND_CHANGED, forget_later, queue_send};
 use crate::writing::staging::{attachments_fit, stage_file};
 
@@ -165,8 +166,11 @@ impl Route for ReadDraft {
 
     with_account(&mut call, |mail| async move {
       let draft = mail.mailbox.draft(&id).await?;
+      let mut read = member(mail.name(), &draft);
 
-      Ok(answer(StatusCode::OK, &member(mail.name(), &draft)))
+      read.revision = Some(mail.mailbox.revision(&draft).await?.to_string());
+
+      Ok(answer(StatusCode::OK, &read))
     })
     .await
   }
@@ -359,12 +363,13 @@ impl Route for CreateSend {
     body: Some(schema::<NewSend>),
     status: 201,
     answer: Answer::Json(schema::<Send>),
-    codes: &["not-found", "no-recipients", "no-from", "send-too-late"],
+    codes: &["not-found", "no-recipients", "no-from", "send-too-late", "draft-changed"],
     guard: Guard::Screen,
   };
 
   async fn answer(&self, mut call: Call) -> Result<Response, Refused> {
     let new: NewSend = call.body().await?;
+    let expected = new.revision.as_deref().map(str::parse::<DraftRevision>).transpose()?;
 
     with_account(&mut call, |mail| async move {
       let standing = Arc::clone(&mail.standing);
@@ -379,8 +384,8 @@ impl Route for CreateSend {
         }
         Some(at) => at,
       };
-      let send =
-        queue_send(standing, Arc::clone(&mail.mailbox), &mail.account, &new.draft_id, send_at).await?;
+      let mailbox = Arc::clone(&mail.mailbox);
+      let send = queue_send(standing, mailbox, &mail.account, &new.draft_id, send_at, expected).await?;
       mail.standing.events.publish(SEND_CHANGED, (&mail.account).into(), &send).await;
 
       Ok(answer(StatusCode::CREATED, &send))

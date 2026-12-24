@@ -52,6 +52,7 @@ const CODES: &[(&str, u16, &str)] = &[
   ("outside-trash", 422, "a message to delete is not in spam or trash"),
   ("no-recipients", 422, "a draft to send has no recipient"),
   ("send-too-late", 422, "a send's sendAt is past the undo span from now"),
+  ("draft-changed", 422, "the draft changed after the read a send names"),
   ("no-receipt-asked", 422, "the message asks for no read receipt"),
   ("draft-not-placed", 422, "the server did not say where it put a saved draft"),
   ("unknown-kind", 422, "a body names a kind of account the service does not declare"),

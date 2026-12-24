@@ -16,11 +16,14 @@ use crate::http::{Refused, Standing};
 use crate::wire::{Send, SendState};
 use crate::writing::addresses::record_addresses;
 use crate::writing::compose::sender_of;
+use crate::writing::revision::DraftRevision;
 
 /// The kind of the event a send's change makes.
 pub const SEND_CHANGED: &str = "send.changed";
-/// How long a settled send is kept for a reader to ask about.
+/// How long a sent or cancelled send is kept for a reader to ask about.
 const SETTLED_KEPT: Duration = Duration::from_secs(60);
+/// How long a failed send is kept: nothing else tells a caller that asks later why the draft did not go.
+const FAILED_KEPT: Duration = Duration::from_secs(60 * 60);
 
 /// A send kept in the service: the account it is of, where it stands, and its timer while it still waits.
 struct Held {
@@ -103,15 +106,21 @@ fn random_hex(bytes: usize) -> String {
 }
 
 /// A send of the draft a `Message-ID` names: it waits until `send_at`, and then goes. A draft that is not there,
-/// or has no recipient or no From header, is refused before anything waits.
+/// no longer has the revision expected, or has no recipient or no From header, is refused before anything
+/// waits; the revision is compared again as the draft goes.
 pub async fn queue_send(
   standing: Arc<Standing>,
   mailbox: Arc<dyn Mailbox>,
   account: &Account,
   draft_id: &str,
   send_at: i64,
+  expected: Option<DraftRevision>,
 ) -> Result<Send, MailFault> {
   let draft = mailbox.draft(draft_id).await?;
+
+  if let Some(expected) = &expected {
+    expected.check(&mailbox.revision(&draft).await?)?;
+  }
 
   if draft.to.len() + draft.cc.len() + draft.bcc.len() == 0 {
     return Err(Refused::rule("no-recipients", "a message to send has no recipient").into());
@@ -156,7 +165,7 @@ pub async fn queue_send(
         return;
       }
 
-      let sent = match mailbox.send_draft(&draft_id).await {
+      let sent = match mailbox.send_draft(&draft_id, expected.as_ref()).await {
         Ok(recipients) => {
           let now = chrono::Utc::now().timestamp_millis();
 
@@ -165,16 +174,16 @@ pub async fn queue_send(
         }
         Err(fault) => Err(fault),
       };
-      let settled = match sent {
-        Ok(()) => standing.sends.settle(&id, SendState::Sent, None),
-        Err(fault) => standing.sends.settle(&id, SendState::Failed, Some(fault.to_string())),
+      let (settled, kept) = match sent {
+        Ok(()) => (standing.sends.settle(&id, SendState::Sent, None), SETTLED_KEPT),
+        Err(fault) => (standing.sends.settle(&id, SendState::Failed, Some(fault.to_string())), FAILED_KEPT),
       };
 
       if let Some(send) = settled {
         standing.events.publish(SEND_CHANGED, (&account).into(), &send).await;
       }
 
-      tokio::time::sleep(SETTLED_KEPT).await;
+      tokio::time::sleep(kept).await;
       held(&standing.sends).remove(&id);
     })
   };

@@ -420,6 +420,7 @@ pub fn tools() -> Vec<MailTool> {
         let send = NewSend {
           draft_id: asked.draft_id,
           send_at: asked.send_at,
+          revision: None,
         };
 
         client.create_send(&asked.account_name, &send).await.map_err(ToolFailure::Client)

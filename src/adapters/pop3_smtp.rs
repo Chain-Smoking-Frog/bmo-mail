@@ -40,6 +40,7 @@ use crate::wording::Wording;
 use crate::writing::compose::{Purpose, build_message, new_message_id, sender_of};
 use crate::writing::drafts::{PartSource, draft_of, resolve_attachments};
 use crate::writing::receipts::build_receipt;
+use crate::writing::revision::DraftRevision;
 use crate::writing::submission::{self, SendingLimit, original_mark, outgoing, submit};
 
 /// The kind's name.
@@ -528,11 +529,15 @@ impl Pop3SmtpMailbox {
   }
 
   /// Sends a draft over submission, forgets it, and marks the message it answered or carried. No copy is kept.
-  async fn send(&self, draft_id: &str) -> Result<Vec<MailAddress>, MailFault> {
+  async fn send(
+    &self,
+    draft_id: &str,
+    expected: Option<&DraftRevision>,
+  ) -> Result<Vec<MailAddress>, MailFault> {
     let draft = self.draft_named(draft_id).await?;
     let at = draft.saved.clone().ok_or_else(|| MailFault::server("the draft stands nowhere"))?;
     let limit = self.limit.of(&self.smtp).await;
-    let going = outgoing(self, &self.staging, limit, &draft).await?;
+    let going = outgoing(self, &self.staging, limit, &draft, expected).await?;
 
     submit(&self.smtp, &self.maildrop.login, &going.sender, &going.envelope(), &going.raw).await?;
     forget_draft(self.pool(), self.key(), at.uid).await?;
@@ -714,8 +719,20 @@ impl Mailbox for Pop3SmtpMailbox {
     Box::pin(self.limit.of(&self.smtp))
   }
 
-  fn send_draft<'a>(&'a self, draft_id: &'a str) -> Pending<'a, Vec<MailAddress>> {
-    Box::pin(self.send(draft_id))
+  fn revision<'a>(&'a self, draft: &'a Draft) -> Pending<'a, DraftRevision> {
+    Box::pin(async move {
+      let attachments = resolve_attachments(self, &self.staging, &draft.attachments).await?;
+
+      Ok(DraftRevision::of(draft, &attachments))
+    })
+  }
+
+  fn send_draft<'a>(
+    &'a self,
+    draft_id: &'a str,
+    expected: Option<&'a DraftRevision>,
+  ) -> Pending<'a, Vec<MailAddress>> {
+    Box::pin(self.send(draft_id, expected))
   }
 
   fn send_receipt<'a>(&'a self, at: &'a MailRef, wording: &'a Wording) -> Pending<'a, ()> {

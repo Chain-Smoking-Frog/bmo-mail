@@ -28,8 +28,9 @@ use crate::routes::downloads::Disposition;
 use crate::rules::{RulesRun, run_rules_over_folder};
 use crate::wire::{AccountKind, FieldKind, KindServers, MessageQuery, Protocol, SignIn};
 use crate::wording::Wording;
-use crate::writing::drafts::{discard_draft, draft_named, find_draft, save_and_open};
+use crate::writing::drafts::{discard_draft, draft_named, find_draft, resolve_attachments, save_and_open};
 use crate::writing::receipts::send_receipt;
+use crate::writing::revision::DraftRevision;
 use crate::writing::submission::{self, SendingLimit, send_draft};
 
 /// The kind's name.
@@ -196,11 +197,24 @@ impl Mailbox for ImapSmtpMailbox {
     Box::pin(self.limit.of(&self.smtp))
   }
 
-  fn send_draft<'a>(&'a self, draft_id: &'a str) -> Pending<'a, Vec<MailAddress>> {
+  fn revision<'a>(&'a self, draft: &'a Draft) -> Pending<'a, DraftRevision> {
+    Box::pin(async move {
+      let attachments =
+        resolve_attachments(self.session.as_ref(), &self.staging, &draft.attachments).await?;
+
+      Ok(DraftRevision::of(draft, &attachments))
+    })
+  }
+
+  fn send_draft<'a>(
+    &'a self,
+    draft_id: &'a str,
+    expected: Option<&'a DraftRevision>,
+  ) -> Pending<'a, Vec<MailAddress>> {
     Box::pin(async move {
       let limit = self.limit.of(&self.smtp).await;
 
-      send_draft(&self.session, &self.smtp, &self.staging, limit, draft_id).await
+      send_draft(&self.session, &self.smtp, &self.staging, limit, draft_id, expected).await
     })
   }
 

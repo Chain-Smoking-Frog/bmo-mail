@@ -5,6 +5,7 @@ pub mod addresses;
 pub mod compose;
 pub mod drafts;
 pub mod receipts;
+pub mod revision;
 pub mod send;
 pub mod staging;
 pub mod submission;

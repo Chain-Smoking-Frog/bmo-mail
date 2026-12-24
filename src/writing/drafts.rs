@@ -340,5 +340,6 @@ pub fn member(account: &str, draft: &Draft) -> wire::Draft {
     references: draft.references.iter().map(|id| bare_id(id)).collect(),
     original_id: draft.original.as_deref().map(bare_id),
     changed_at: draft.changed_at,
+    revision: None,
   }
 }

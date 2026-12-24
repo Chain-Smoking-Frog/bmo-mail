@@ -386,6 +386,7 @@ impl Entry for SendDraft {
     let send = NewSend {
       draft_id: ask.draft_id,
       send_at: ask.send_at,
+      revision: None,
     };
     let send = call.mail().create_send(&ask.account_name, &send).await.map_err(refused)?;
     let zone = call.zone()?;

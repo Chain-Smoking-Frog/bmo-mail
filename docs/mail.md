@@ -670,7 +670,8 @@ submission server, with its drafts kept in the store.
   that long. Taking it back reopens the draft. After the wait the service sends it over submission,
   appends the copy to the sent folder read where the account has one (a POP3 account has none), deletes
   the draft and records the recipients as known addresses. A service that stops during the wait leaves
-  the draft in drafts, never a half-sent message.
+  the draft in drafts, never a half-sent message. A send that names the revision of a read goes only while
+  the draft's recipients, subject, body and attachments are what was read (`docs/api.md`, 「Writing」).
 
 ## Read receipts
 
