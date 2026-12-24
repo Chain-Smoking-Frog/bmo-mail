@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DraftReading",
+  "description": "A draft as `mail_draft_read` answers it: the draft's own fields, and its body as plain text.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "description": "The `Message-ID` it is saved under, without angle brackets.",
+      "type": "string"
+    },
+    "accountName": {
+      "type": "string"
+    },
+    "kind": {
+      "$ref": "#/$defs/DraftKind"
+    },
+    "from": {
+      "description": "Who it is from; null where the saved draft names no sender, and it cannot be sent until it does.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Mailbox"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "to": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Mailbox"
+      }
+    },
+    "cc": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Mailbox"
+      }
+    },
+    "bcc": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Mailbox"
+      }
+    },
+    "subject": {
+      "type": "string"
+    },
+    "body": {
+      "description": "The HTML it is written in.",
+      "type": "string"
+    },
+    "attachments": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/DraftAttachment"
+      }
+    },
+    "receiptRequested": {
+      "type": "boolean"
+    },
+    "inReplyTo": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "references": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "originalId": {
+      "description": "The message ID of the message it answers or carries.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "changedAt": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "revision": {
+      "description": "What a send names to go only while the draft is as this answer has it; null in every answer but a\ndraft's own read.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "text": {
+      "description": "The body's words as the sent message's plain text writes them.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "accountName",
+    "kind",
+    "to",
+    "cc",
+    "bcc",
+    "subject",
+    "body",
+    "attachments",
+    "receiptRequested",
+    "references",
+    "changedAt",
+    "text"
+  ],
+  "$defs": {
+    "DraftKind": {
+      "description": "What a draft is written as.",
+      "type": "string",
+      "enum": [
+        "new",
+        "reply",
+        "forward"
+      ]
+    },
+    "Mailbox": {
+      "description": "A name and an address.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The display name; null where none is given.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "address": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "address"
+      ]
+    },
+    "DraftAttachment": {
+      "description": "An attachment of a draft: a part of the saved draft.",
+      "type": "object",
+      "properties": {
+        "partId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "default": ""
+        },
+        "mediaType": {
+          "type": "string",
+          "default": ""
+        },
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "default": 0
+        }
+      },
+      "required": [
+        "partId"
+      ]
+    }
+  }
+}

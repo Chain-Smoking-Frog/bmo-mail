@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "mail_draft_read input",
+  "description": "`mail_draft_read`: one draft, read as it is to be shown before it is sent.",
+  "type": "object",
+  "properties": {
+    "accountName": {
+      "description": "The account the draft stands in, as `mail_accounts` names it.",
+      "type": "string"
+    },
+    "draftId": {
+      "description": "The draft's id, as `mail_draft` gives it.",
+      "type": "string"
+    },
+    "html": {
+      "description": "Whether the answer keeps the HTML the draft is written in. Left out or false, `body` is `\"\"`, since a\npicture written into a body as data would fill the conversation; `text` says its words either way.",
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "accountName",
+    "draftId"
+  ]
+}

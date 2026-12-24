@@ -1,8 +1,8 @@
 //! The writing entries of the hosted tool (`docs/api.md`, 「The hosted tool」): a message's flags, labels and
-//! folder, a draft made, written and given a file, a draft sent and a send still waiting taken back. Each entry
-//! is one call of the service's route, under the same names and with the same fields, answered for the person
-//! whose own words the turn the call answers holds: no entry is given an owner to write for, and none answers a
-//! body, which the reading entries give.
+//! folder, a draft made, written and given a file, a draft sent and a send still waiting taken back, beside the
+//! reading of a send. Each entry is one call of the service's route, under the same names and with the same
+//! fields, answered for the person whose own words the turn the call answers holds: no entry is given an owner
+//! to write for, and none answers a body, which the reading entries give.
 //!
 //! Two of them reach further than the mailbox. A file is attached from a path on the machine this call runs on,
 //! where the session's own files stand, read whole and never held in the answer — and only for a person the
@@ -14,6 +14,7 @@ use std::path::Path;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use chrono_tz::Tz;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -195,11 +196,25 @@ struct SendAsk {
   account_name: String,
   /// The draft to send, as `mail_draft` gives it.
   draft_id: String,
+  /// The `revision` of the `mail_draft_read` whose draft the person was shown and said to send. The draft goes
+  /// only while it is still that.
+  revision: String,
   /// The moment it goes, in epoch milliseconds, within the account's undo span from now. Left out, it goes when
   /// that span has run. A moment already past is refused here, since a send is left to wait so that the person
   /// can take it back.
   #[serde(default)]
   send_at: Option<i64>,
+}
+
+/// `mail_send_read`: the send to read.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(title = "mail_send_read input")]
+struct SendReadAsk {
+  /// The account the send stands under, as `mail_accounts` names it.
+  account_name: String,
+  /// The send's id, as `mail_send` gives it.
+  send_id: String,
 }
 
 /// `mail_send_cancel`: the waiting send to take back.
@@ -386,30 +401,63 @@ impl Entry for SendDraft {
     let send = NewSend {
       draft_id: ask.draft_id,
       send_at: ask.send_at,
-      revision: None,
+      revision: Some(ask.revision),
     };
     let send = call.mail().create_send(&ask.account_name, &send).await.map_err(refused)?;
     let zone = call.zone()?;
-    let head = format!(
-      "send: {}  draft: {}  account: {}  state: {}",
-      send.id,
-      send.draft_id,
-      send.account_name,
-      send.state.name()
-    );
-    let mut lines = vec![head, format!("sendAt: {}", at(send.send_at, zone))];
+    let mut lines = sending(&send, zone);
 
-    if let Some(failure) = send.failure.as_deref().filter(|why| !why.trim().is_empty()) {
-      lines.push(format!("it failed: {failure}"));
-    }
     if send.state == SendState::Waiting {
       lines.push(format!(
-        "Until it goes, bmo/mail_send_cancel with sendId \"{}\" takes it back and the draft stays.",
+        "Once sendAt has passed, bmo/mail_send_read with sendId \"{}\" says whether it really went.",
         send.id
       ));
     }
 
     Ok(Answer::reading(lines, written(&send)?))
+  }
+}
+
+/// A send as a person reads it: its ids, where it stands, when it goes and why it failed.
+fn sending(send: &Send, zone: Tz) -> Vec<String> {
+  let head = format!(
+    "send: {}  draft: {}  account: {}  state: {}",
+    send.id,
+    send.draft_id,
+    send.account_name,
+    send.state.name()
+  );
+  let mut lines = vec![head, format!("sendAt: {}", at(send.send_at, zone))];
+
+  if let Some(failure) = send.failure.as_deref().filter(|why| !why.trim().is_empty()) {
+    lines.push(format!("it failed: {failure}"));
+  }
+  if send.state == SendState::Waiting {
+    lines.push(format!(
+      "Until it goes, bmo/mail_send_cancel with sendId \"{}\" takes it back and the draft stays.",
+      send.id
+    ));
+  }
+
+  lines
+}
+
+/// `mail_send_read`: `GET /accounts/{accountName}/sends/{sendId}`, a send as it stands.
+struct ReadSend;
+
+impl Entry for ReadSend {
+  const NAME: &'static str = "mail_send_read";
+
+  fn schemas(&self) -> Schemas {
+    schemas_of::<SendReadAsk, Send>()
+  }
+
+  async fn answer(&self, call: Calling) -> Result<Answer, String> {
+    let ask: SendReadAsk = call.ask()?;
+    let send = call.mail().send_of(&ask.account_name, &ask.send_id).await.map_err(refused)?;
+    let zone = call.zone()?;
+
+    Ok(Answer::reading(sending(&send, zone), written(&send)?))
   }
 }
 
@@ -444,6 +492,7 @@ crate::tool_entry!(MakeDraft);
 crate::tool_entry!(ChangeDraft);
 crate::tool_entry!(AttachFile);
 crate::tool_entry!(SendDraft);
+crate::tool_entry!(ReadSend);
 crate::tool_entry!(TakeBackSend);
 
 /// A file read whole for one call, or the sentence saying why it could not be: the path is read on the machine

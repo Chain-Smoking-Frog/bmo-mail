@@ -99,7 +99,7 @@ pub(super) fn whole(message: &Message, zone: Tz) -> Vec<String> {
 }
 
 /// One draft as a person reads it: its ids, its recipients, its subject and what stands attached to it. The body
-/// it is written in is left out, as every entry leaves a body out of what it answers.
+/// it is written in is left out: `mail_draft_read` writes its words after these lines.
 pub(super) fn drafted(draft: &Draft) -> Vec<String> {
   let mut lines = vec![format!(
     "draft: {}  account: {}  kind: {}",
@@ -166,7 +166,7 @@ fn kind(kind: PartKind) -> &'static str {
 }
 
 /// A body, held to what reads at once; the whole of it stands beside the reading.
-fn shortened(body: &str) -> String {
+pub(super) fn shortened(body: &str) -> String {
   if body.chars().count() <= LONGEST {
     return body.to_owned();
   }

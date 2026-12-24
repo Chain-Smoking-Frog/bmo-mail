@@ -80,6 +80,28 @@ output = "mail_thread.output.json"
 hints = { read_only = true, open_world = true }
 capabilities = ["room.tools"]
 
+[[entry]]
+namespace = "bmo"
+name = "mail_draft_read"
+title = "Read a draft"
+description = "One draft as it is to be shown before it is sent: its recipients, its subject, its attachments, its body as text, plus its HTML where `html` is asked, and the revision `mail_send` names."
+manual = "manual.md"
+input = "mail_draft_read.json"
+output = "mail_draft_read.output.json"
+hints = { read_only = true, open_world = true }
+capabilities = ["room.tools"]
+
+[[entry]]
+namespace = "bmo"
+name = "mail_send_read"
+title = "Read a send"
+description = "Where a send stands: waiting, sent, cancelled or failed, and why it failed."
+manual = "manual.md"
+input = "mail_send_read.json"
+output = "mail_send_read.output.json"
+hints = { read_only = true, open_world = true }
+capabilities = ["room.tools"]
+
 # The writing entries, each one change of one route. None carries `read_only`, so the host reaches every one by
 # `act`; a mail leaves the machine only through `mail_send`, which carries `destructive` for it.
 
@@ -131,7 +153,7 @@ capabilities = ["room.tools"]
 namespace = "bmo"
 name = "mail_send"
 title = "Send a draft"
-description = "Sends a draft to its recipients. The send waits for the account's undo span before it goes, so it can be taken back; answers the send's id, state and time."
+description = "Sends a draft to its recipients, only while it is still what the `mail_draft_read` of the given revision answered. The send waits for the account's undo span before it goes, so it can be taken back; answers the send's id, state and time."
 manual = "manual.md"
 input = "mail_send.json"
 output = "mail_send.output.json"

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "mail_send_read input",
+  "description": "`mail_send_read`: the send to read.",
+  "type": "object",
+  "properties": {
+    "accountName": {
+      "description": "The account the send stands under, as `mail_accounts` names it.",
+      "type": "string"
+    },
+    "sendId": {
+      "description": "The send's id, as `mail_send` gives it.",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "accountName",
+    "sendId"
+  ]
+}

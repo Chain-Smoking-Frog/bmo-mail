@@ -113,7 +113,7 @@ value = "{{token.mail.console}}"
 key = "mail.when"
 type = "tip"
 recall_condition = "a person's own mail: reading it, sorting or filing a message, writing a draft or sending one, or what they sent on a day"
-text = "Reach the person's own mail with the mail entries: read it with bmo/mail_accounts, bmo/mail_folders, bmo/mail_labels, bmo/mail_messages, bmo/mail_message and bmo/mail_thread, and what they sent on a day with bmo/mail_sent; change a message's flags, labels or folder with bmo/mail_update; write a draft with bmo/mail_draft, bmo/mail_draft_update and bmo/mail_draft_attach, send it with bmo/mail_send, and take a send still waiting back with bmo/mail_send_cancel. Send only what that person asked to have sent in their own words."
+text = "Reach the person's own mail with the mail entries: read it with bmo/mail_accounts, bmo/mail_folders, bmo/mail_labels, bmo/mail_messages, bmo/mail_message and bmo/mail_thread, a draft with bmo/mail_draft_read, and what they sent on a day with bmo/mail_sent; change a message's flags, labels or folder with bmo/mail_update; write a draft with bmo/mail_draft, bmo/mail_draft_update and bmo/mail_draft_attach, send it with bmo/mail_send, see with bmo/mail_send_read whether it went, and take a send still waiting back with bmo/mail_send_cancel. Send only what that person asked to have sent in their own words."
 
 # How its tools are used, handed with the first call of any of them.
 [[skill]]

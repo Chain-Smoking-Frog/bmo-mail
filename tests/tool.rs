@@ -43,7 +43,9 @@ const MORNING: i64 = 1_795_134_600_000;
 
 /// The entries that change nothing, which the host reaches by `call`. Every other entry of this tool writes,
 /// and its manifest says so by carrying no `read_only` hint.
-const READING: [&str; 7] = [
+const READING: [&str; 9] = [
+  "mail_draft_read",
+  "mail_send_read",
   "mail_accounts",
   "mail_folders",
   "mail_labels",
@@ -57,6 +59,9 @@ const READING: [&str; 7] = [
 const TEXT: &str = "the plan for the week";
 const HTML: &str = "<p>the plan for the week</p>";
 const ONLY_HTML: &str = "<p>the plan, holding no text</p>";
+
+/// The revision a read of a draft answers here.
+const REVISION: &str = "0000000000000001.0000000000000002.0000000000000003.0000000000000004";
 
 /// The file `mail_draft_attach` attaches: a path on the machine the call runs on, and what stands there.
 const ATTACHED: &str = "attached.txt";
@@ -178,6 +183,20 @@ async fn mailboxes(State(asked): State<Shared>, request: Request) -> Response {
       holding(&named, "m1", Some(TEXT), Some(HTML)),
       holding(&named, "m2", None, Some(ONLY_HTML)),
     ] })
+  } else if let Some(id) = path.split("/drafts/").nth(1) {
+    let mut read = draft(&named, id, "new", json!([]), "Weekly plan", json!([]));
+
+    read["revision"] = json!(REVISION);
+    read
+  } else if let Some(id) = path.split("/sends/").nth(1) {
+    let failed = id == "stopped";
+
+    json!({
+      "id": id, "accountName": named, "draftId": "d1",
+      "state": if failed { "failed" } else { "sent" },
+      "sendAt": MORNING,
+      "failure": failed.then_some("the draft changed after it was read: body"),
+    })
   } else if let Some(id) = path.split("/messages/").nth(1) {
     // A message read whole, holding the bodies its id says it holds.
     json!(match id {
@@ -321,6 +340,17 @@ fn attached(named: &str, file: &Value) -> Response {
 /// `POST /accounts/{accountName}/sends`: the send, waiting for the moment it goes. A draft holding no
 /// recipient is the refusal the route answers before anything waits.
 fn queued(named: &str, new: &Value) -> Response {
+  if new["draftId"].as_str() == Some("moved") {
+    return (
+      StatusCode::UNPROCESSABLE_ENTITY,
+      axum::Json(json!({
+        "code": "draft-changed", "error": "the draft changed after it was read: subject",
+        "next": "read the draft again",
+      })),
+    )
+      .into_response();
+  }
+
   if new["draftId"].as_str() == Some("empty") {
     return refused(StatusCode::UNPROCESSABLE_ENTITY, "no-recipients");
   }
@@ -546,7 +576,7 @@ fn record(asked: &Shared) -> Asked {
   }
 }
 
-/// The entries that reach the mail service, each with the arguments that reach one route: the reading six, the
+/// The entries that reach the mail service, each with the arguments that reach one route: the reading eight, the
 /// writing six, and nothing of `mail_sent`, which reaches the person's own machine and no route and stands in
 /// `tests/sent_mail.rs`.
 fn service_calls(root: &Path) -> Vec<(&'static str, Value)> {
@@ -560,6 +590,8 @@ fn service_calls(root: &Path) -> Vec<(&'static str, Value)> {
     ),
     ("mail_message", json!({ "accountName": "box", "messageId": "m1" })),
     ("mail_thread", json!({ "accountName": "box", "threadId": "t1", "folderName": "INBOX" })),
+    ("mail_draft_read", json!({ "accountName": "box", "draftId": "d1" })),
+    ("mail_send_read", json!({ "accountName": "box", "sendId": "s1" })),
     (
       "mail_update",
       json!({ "accountName": "box", "messageId": "m1", "addFlags": ["\\Flagged"], "folderName": "Archive" }),
@@ -573,7 +605,7 @@ fn service_calls(root: &Path) -> Vec<(&'static str, Value)> {
       "mail_draft_attach",
       json!({ "accountName": "box", "draftId": "d1", "path": attached_file(root) }),
     ),
-    ("mail_send", json!({ "accountName": "box", "draftId": "d1" })),
+    ("mail_send", json!({ "accountName": "box", "draftId": "d1", "revision": REVISION })),
     ("mail_send_cancel", json!({ "accountName": "box", "sendId": "s1" })),
   ]
 }
@@ -634,6 +666,8 @@ async fn every_entry_asks_the_receiver_first_and_the_service_as_that_person_alon
       "GET /accounts/box/messages?folderName=INBOX&q=plan&before=1&limit=5",
       "GET /accounts/box/messages/m1",
       "GET /accounts/box/threads/t1?folderName=INBOX",
+      "GET /accounts/box/drafts/d1",
+      "GET /accounts/box/sends/s1",
       "PATCH /accounts/box/messages/m1",
       "POST /accounts/box/drafts",
       "PATCH /accounts/box/drafts/d1",
@@ -1334,14 +1368,19 @@ async fn a_path_of_this_machine_is_closed_to_a_person_not_holding_editor_on_its_
 async fn a_send_waits_for_the_undo_span_and_never_goes_at_once() {
   let (asked, root) = stand_ins("send", Turn::Own).await;
   let waited = answer(
-    &call(&root, "mail_send", "u60", json!({ "accountName": "box", "draftId": "d1" })),
+    &call(
+      &root,
+      "mail_send",
+      "u60",
+      json!({ "accountName": "box", "draftId": "d1", "revision": REVISION }),
+    ),
     morning(),
   )
   .await;
 
   assert_eq!(
     sent_body(&asked, 0),
-    json!({ "draftId": "d1", "sendAt": null }),
+    json!({ "draftId": "d1", "sendAt": null, "revision": REVISION }),
     "no time named, so the account's own span decides when it goes"
   );
   assert_eq!(waited["structuredContent"]["state"], json!("waiting"));
@@ -1351,6 +1390,7 @@ async fn a_send_waits_for_the_undo_span_and_never_goes_at_once() {
 
   assert!(read.contains("state: waiting"), "{read}");
   assert!(read.contains("bmo/mail_send_cancel"), "the way back is named: {read}");
+  assert!(read.contains("bmo/mail_send_read"), "the way to see it went is named: {read}");
 
   // A moment still to come stands as the call gave it.
   let later = MORNING + 5_000;
@@ -1359,13 +1399,13 @@ async fn a_send_waits_for_the_undo_span_and_never_goes_at_once() {
       &root,
       "mail_send",
       "u60",
-      json!({ "accountName": "box", "draftId": "d1", "sendAt": later }),
+      json!({ "accountName": "box", "draftId": "d1", "revision": REVISION, "sendAt": later }),
     ),
     morning(),
   )
   .await;
 
-  assert_eq!(sent_body(&asked, 1), json!({ "draftId": "d1", "sendAt": later }));
+  assert_eq!(sent_body(&asked, 1), json!({ "draftId": "d1", "sendAt": later, "revision": REVISION }));
   assert_eq!(scheduled["structuredContent"]["sendAt"], json!(later));
 
   // A moment already past is the one argument that would send at once: refused, and no send is made.
@@ -1375,7 +1415,7 @@ async fn a_send_waits_for_the_undo_span_and_never_goes_at_once() {
         &root,
         "mail_send",
         "u60",
-        json!({ "accountName": "box", "draftId": "d1", "sendAt": MORNING - 1 }),
+        json!({ "accountName": "box", "draftId": "d1", "revision": REVISION, "sendAt": MORNING - 1 }),
       ),
       morning(),
     )
@@ -1388,13 +1428,87 @@ async fn a_send_waits_for_the_undo_span_and_never_goes_at_once() {
   // A draft holding no recipient is the service's own refusal.
   let why = refusal_text(
     &answer(
-      &call(&root, "mail_send", "u60", json!({ "accountName": "box", "draftId": "empty" })),
+      &call(
+        &root,
+        "mail_send",
+        "u60",
+        json!({ "accountName": "box", "draftId": "empty", "revision": REVISION }),
+      ),
       morning(),
     )
     .await,
   );
 
   assert!(why.contains("the mail service answered 422 no-recipients"), "{why}");
+}
+
+#[tokio::test]
+async fn a_send_names_the_revision_that_was_read_and_says_what_changed() {
+  let (asked, root) = stand_ins("revision", Turn::Own).await;
+  let read = answer(
+    &call(&root, "mail_draft_read", "u60", json!({ "accountName": "box", "draftId": "d1" })),
+    morning(),
+  )
+  .await;
+
+  assert_eq!(read["structuredContent"]["revision"], json!(REVISION), "{read}");
+  assert_eq!(read["structuredContent"]["body"], json!(""), "no HTML unless asked");
+  assert_eq!(read["structuredContent"]["text"], json!("the body the draft is written in"));
+
+  let said = lines(&read);
+
+  assert!(said.contains(REVISION) && said.contains("the body the draft is written in"), "{said}");
+
+  let formatted = answer(
+    &call(
+      &root,
+      "mail_draft_read",
+      "u60",
+      json!({ "accountName": "box", "draftId": "d1", "html": true }),
+    ),
+    morning(),
+  )
+  .await;
+
+  assert_eq!(formatted["structuredContent"]["body"], json!("<p>the body the draft is written in</p>"));
+
+  // Without the revision nothing is asked of the service.
+  refusal_text(
+    &answer(
+      &call(&root, "mail_send", "u60", json!({ "accountName": "box", "draftId": "d1" })),
+      morning(),
+    )
+    .await,
+  );
+  assert_eq!(record(&asked).service.len(), 2, "a send naming no revision reached no route");
+
+  let why = refusal_text(
+    &answer(
+      &call(
+        &root,
+        "mail_send",
+        "u60",
+        json!({ "accountName": "box", "draftId": "moved", "revision": REVISION }),
+      ),
+      morning(),
+    )
+    .await,
+  );
+
+  assert!(why.contains("422 draft-changed") && why.contains("subject"), "{why}");
+  assert!(why.contains("Next: read the draft again."), "{why}");
+
+  let failed = answer(
+    &call(&root, "mail_send_read", "u60", json!({ "accountName": "box", "sendId": "stopped" })),
+    morning(),
+  )
+  .await;
+
+  assert_eq!(failed["structuredContent"]["state"], json!("failed"));
+  assert!(
+    lines(&failed).contains("it failed: the draft changed after it was read: body"),
+    "{failed}"
+  );
 }
 
 #[tokio::test]

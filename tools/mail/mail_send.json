@@ -12,6 +12,10 @@
       "description": "The draft to send, as `mail_draft` gives it.",
       "type": "string"
     },
+    "revision": {
+      "description": "The `revision` of the `mail_draft_read` whose draft the person was shown and said to send. The draft goes\nonly while it is still that.",
+      "type": "string"
+    },
     "sendAt": {
       "description": "The moment it goes, in epoch milliseconds, within the account's undo span from now. Left out, it goes when\nthat span has run. A moment already past is refused here, since a send is left to wait so that the person\ncan take it back.",
       "type": [
@@ -25,6 +29,7 @@
   "additionalProperties": false,
   "required": [
     "accountName",
-    "draftId"
+    "draftId",
+    "revision"
   ]
 }

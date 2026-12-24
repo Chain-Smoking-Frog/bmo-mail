@@ -1,6 +1,6 @@
 ---
 name: bmo-mail
-description: How the mail service's hosted entries read and write one person's own mailboxes: their accounts, folders and labels, a page of messages, one message and one conversation, a message's flags, labels and folder, drafts written, attached and sent, and the mail that person sent on a day, with the ids each entry takes from another and what each refusal means.
+description: How the mail service's hosted entries read and write one person's own mailboxes: their accounts, folders and labels, a page of messages, one message and one conversation, a message's flags, labels and folder, drafts written, attached, read and sent, and the mail that person sent on a day, with the ids each entry takes from another and what each refusal means.
 ---
 
 # bmo-mail
@@ -47,12 +47,23 @@ message's `at`. The small lists page by `position`: ask again with `after` set t
    out of reach. That entry reads this machine only for a person the account service answers holds `editor` on
    the machine's files: for any other person it refuses before the path is looked at, and the draft goes
    without the file.
-4. `bmo/mail_send` sends a draft. It never goes at once: the send waits for the account's undo span, which
-   `bmo/mail_send_cancel` takes back until it goes, and a `sendAt` already past is refused. Once it has gone it
-   cannot be taken back.
+4. `bmo/mail_draft_read` with `accountName` and the `draftId`: the draft whole, with its `text` and its
+   `revision`. Show the person the recipients, the subject, the attachments and the text.
+5. `bmo/mail_send` sends a draft once the person says to, with the `revision` of the read you showed them. It
+   never goes at once: the send waits for the account's undo span, which `bmo/mail_send_cancel` takes back until
+   it goes, and a `sendAt` already past is refused. Once it has gone it cannot be taken back.
+6. Soon after `sendAt` has passed, `bmo/mail_send_read` with the `sendId` says whether it went; where it failed,
+   tell the person why. A sent send is kept for a minute and a failed one for an hour, so a 404 here does not
+   say it failed: read the draft. A draft that is gone went with the send, unless the person threw it away; one
+   that still stands is not known to have gone. Say which, and never send it again on your own.
+
+A send is refused `draft-changed` where the recipients, the subject, the body or the attachments differ from the
+read: read the draft again, show what differs and ask the person again. Never read it and send it at once on your
+own. Where it names `body` and the `text` reads the same, read with `html` true and say that the formatting or a
+picture changed.
 
 Write what the person asked in their own words. No writing entry answers a body, so what a draft holds is read
-back with `mail_messages` and `mail_message` on the account's drafts folder.
+back with `mail_draft_read`.
 
 ## Reading what was sent
 
@@ -71,7 +82,9 @@ step to take. What they mean:
 - `... a turn whose words are not all its own person's`: more than one person's words stand in this turn, so no
   one's mail is read or written. Ask the person to write where their own BMO answers them, or to name it.
 - `the mail service answered 404 not-found`: the name or id holds nothing, often an id from before a move. List
-  again and take the new one.
+  again and take the new one. From `mail_send_read` it is a send no longer kept (「Writing a mailbox」, step 6).
+- `the mail service answered 422 draft-changed`: the draft changed after it was read. Read it again, show the
+  person and ask again.
 - `the mail service answered 409 conflict`: a send already gone is not taken back. Say so.
 - `a send is never sent at once through this tool`: leave `sendAt` out, or give a moment still to come.
 - `there is no file to attach at ...` and `... past what one call carries`: the path holds no file, or one too

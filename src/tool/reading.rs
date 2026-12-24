@@ -1,18 +1,21 @@
 //! The reading entries of the hosted tool (`docs/api.md`, 「The hosted tool」): the accounts, folders and labels
-//! the person holds, the messages of a folder, a label or a search, one message, one conversation, and the mail
-//! that person sent on one day, read on their own machine. Each entry is one call of the service's route, under
-//! the same names and with the same fields, answered for the person whose own words the turn the call answers
-//! holds: no entry is given an owner to read for, and a page carries no body.
+//! the person holds, the messages of a folder, a label or a search, one message, one conversation, one draft,
+//! and the mail that person sent on one day, read on their own machine. Each entry is one call of the service's
+//! route, under the same names and with the same fields, answered for the person whose own words the turn the
+//! call answers holds: no entry is given an owner to read for, and a page carries no body.
 
 use chrono::DateTime;
 use chrono_tz::Tz;
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-use super::showing::{heading, paged, whole, written};
+use super::showing::{drafted, heading, paged, shortened, whole, written};
 use super::{Answer, Calling, Entry, Schemas, refused, schemas_of};
 use crate::sent_mail::{Recipient, RecipientKind, SentMail, SentMailAsk, SentMessage, read};
-use crate::wire::{Account, Folder, Label, ListQuery, Message, MessageQuery, Page, Thread, ThreadQuery};
+use crate::wire::{
+  Account, Draft, Folder, Label, ListQuery, Message, MessageQuery, Page, Thread, ThreadQuery,
+};
+use crate::writing::compose::html_to_text;
 
 /// `mail_accounts`: the paging of the person's own account list.
 #[derive(Deserialize, JsonSchema)]
@@ -120,6 +123,30 @@ struct ThreadAsk {
   /// of a message matters.
   #[serde(default)]
   html: bool,
+}
+
+/// `mail_draft_read`: one draft, read as it is to be shown before it is sent.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(title = "mail_draft_read input")]
+struct DraftReadAsk {
+  /// The account the draft stands in, as `mail_accounts` names it.
+  account_name: String,
+  /// The draft's id, as `mail_draft` gives it.
+  draft_id: String,
+  /// Whether the answer keeps the HTML the draft is written in. Left out or false, `body` is `""`, since a
+  /// picture written into a body as data would fill the conversation; `text` says its words either way.
+  #[serde(default)]
+  html: bool,
+}
+
+/// A draft as `mail_draft_read` answers it: the draft's own fields, and its body as plain text.
+#[derive(Serialize, JsonSchema)]
+struct DraftReading {
+  #[serde(flatten)]
+  draft: Draft,
+  /// The body's words as the sent message's plain text writes them.
+  text: String,
 }
 
 /// `mail_accounts`: `GET /accounts`, the person's own accounts.
@@ -303,6 +330,37 @@ impl Entry for ReadThread {
   }
 }
 
+/// `mail_draft_read`: `GET /accounts/{accountName}/drafts/{draftId}`, one draft with its body and the revision
+/// `mail_send` names.
+struct ReadDraft;
+
+impl Entry for ReadDraft {
+  const NAME: &'static str = "mail_draft_read";
+
+  fn schemas(&self) -> Schemas {
+    schemas_of::<DraftReadAsk, DraftReading>()
+  }
+
+  async fn answer(&self, call: Calling) -> Result<Answer, String> {
+    let ask: DraftReadAsk = call.ask()?;
+    let mut draft = call.mail().draft(&ask.account_name, &ask.draft_id).await.map_err(refused)?;
+    let text = html_to_text(&draft.body);
+    let mut lines = drafted(&draft);
+
+    if let Some(revision) = &draft.revision {
+      lines.push(format!("revision: {revision}"));
+    }
+    lines.push(String::new());
+    lines.push(if text.is_empty() { "no body".to_owned() } else { shortened(&text) });
+
+    if !ask.html {
+      draft.body.clear();
+    }
+
+    Ok(Answer::reading(lines, written(&DraftReading { draft, text })?))
+  }
+}
+
 /// `mail_sent`: the mail the person sent on one day, read on their own machine (`docs/mail.md`, 「A person's
 /// sent mail, read on their own machine」).
 struct ReadSentDay;
@@ -337,6 +395,7 @@ crate::tool_entry!(ReadLabels);
 crate::tool_entry!(ReadMessages);
 crate::tool_entry!(ReadMessage);
 crate::tool_entry!(ReadThread);
+crate::tool_entry!(ReadDraft);
 crate::tool_entry!(ReadSentDay);
 
 /// A message's HTML body stands in the answer where the call asked for it, or where HTML is the only body the

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Send",
+  "description": "A draft being sent.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "accountName": {
+      "type": "string"
+    },
+    "draftId": {
+      "type": "string"
+    },
+    "state": {
+      "$ref": "#/$defs/SendState"
+    },
+    "sendAt": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "failure": {
+      "description": "Why it failed, in English; null unless it did.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "accountName",
+    "draftId",
+    "state",
+    "sendAt"
+  ],
+  "$defs": {
+    "SendState": {
+      "description": "Where a send stands.",
+      "type": "string",
+      "enum": [
+        "waiting",
+        "sent",
+        "cancelled",
+        "failed"
+      ]
+    }
+  }
+}

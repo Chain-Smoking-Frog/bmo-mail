@@ -661,11 +661,13 @@ schemas, so adding one changes its own file, its manifest block and its schemas 
 | `bmo/mail_messages` | `GET /accounts/{accountName}/messages` | a page of messages, newest first and without their bodies, read from `folderName`, from `labelId`, or from the search `q` |
 | `bmo/mail_message` | `GET /accounts/{accountName}/messages/{messageId}` | one message, with its parts, its text and its HTML body where the message holds no text or the call asks `html` |
 | `bmo/mail_thread` | `GET /accounts/{accountName}/threads/{threadId}` | one conversation, oldest first, every message with its text and its HTML body where it holds no text or the call asks `html` |
+| `bmo/mail_draft_read` | `GET /accounts/{accountName}/drafts/{draftId}` | the draft with its body as `text`, its HTML where the call asks `html`, and the `revision` a send names |
 | `bmo/mail_update` | `PATCH /accounts/{accountName}/messages/{messageId}` | the message as it now stands, its bodies left out: `addFlags`, `removeFlags`, `addLabelIds`, `removeLabelIds`, `folderName` |
 | `bmo/mail_draft` | `POST /accounts/{accountName}/drafts` | the draft started and saved in the drafts folder, its body left out: `replyTo`, `replyAll`, `forward` |
 | `bmo/mail_draft_update` | `PATCH /accounts/{accountName}/drafts/{draftId}` | the draft saved again under the same id, its body left out: any of `to`, `cc`, `bcc`, `subject`, `body`, `attachments`, `receiptRequested` |
 | `bmo/mail_draft_attach` | `POST /accounts/{accountName}/drafts/{draftId}/attachments` | the draft with the file attached, its body left out; the file is read from `path` on the machine the call runs on, which is the person's alone who holds `editor` on the machine's files |
-| `bmo/mail_send` | `POST /accounts/{accountName}/sends` | the send, which waits for the account's undo span: `draftId`, `sendAt?` |
+| `bmo/mail_send` | `POST /accounts/{accountName}/sends` | the send, which waits for the account's undo span: `draftId`, `revision`, `sendAt?` |
+| `bmo/mail_send_read` | `GET /accounts/{accountName}/sends/{sendId}` | the send as it stands, with why it failed |
 | `bmo/mail_send_cancel` | `DELETE /accounts/{accountName}/sends/{sendId}` | lines saying the waiting send is taken back and its draft stays; the route answers nothing of its own |
 | `bmo/mail_sent` | none: the person's own machine | the subject, recipients and sending time of each message sent on `day`, on the Outlook road else the Graph road |
 
@@ -703,7 +705,8 @@ schemas, so adding one changes its own file, its manifest block and its schemas 
   (「What the service reaches」), and the receiver is the
   settings' `receiver`. A call whose record names no data root, or whose settings do not read, is refused
   saying so.
-- **The answer** is the route's own object, field for field, as structured content, beside lines a person reads
+- **The answer** is the route's own object, field for field (`bmo/mail_draft_read` adding `text` and emptying
+  `body` unless asked), as structured content, beside lines a person reads
   of the same thing: one line an account, a folder or a label, one a message named by its `id` and its
   `threadId`, and a message read whole with its heads, its parts and its body. A page leaves the bodies out, and
   a body longer than the reading's own bound is cut in the lines and stands whole in the object beside them. The
@@ -711,8 +714,8 @@ schemas, so adding one changes its own file, its manifest block and its schemas 
   page listed to a caller that reads the lines alone.
 - **A writing entry answers how a thing stands, never what it says.** `bmo/mail_update` answers the changed
   message with both its bodies left out, and the draft entries answer the draft with the body it is written in
-  left out: a body reaches the conversation through `bmo/mail_message` and `bmo/mail_thread` alone, and what a
-  draft holds is read there by listing the account's drafts folder. A change naming no field at all is the
+  left out: a body reaches the conversation through the reading entries alone, and a draft's through
+  `bmo/mail_draft_read`. A change naming no field at all is the
   service's own 400 for a message, and the entry's own sentence for a draft, whose route would save it unchanged.
   No writing entry carries `read_only`, so the host reaches every one of them by `act`.
 - **What `bmo use` prints of an answer is the structured object alone,** so a body the object holds reaches the
@@ -732,6 +735,12 @@ schemas, so adding one changes its own file, its manifest block and its schemas 
   what next, both beside it (「Refusals」) —
   which is how a flag no request may set, a send whose draft holds no recipient, a file taking the message past
   the server's size, and a send already gone are answered.
+- **A draft goes only as the person read it.** `bmo/mail_send` requires the `revision`, so the order is: read
+  the finished draft with `bmo/mail_draft_read` and show it to the person; once they say to send it, send with
+  that read's `revision`; on `draft-changed` read it again, show what differs and ask them again, never reading
+  and sending at once; soon after `sendAt`, check with `bmo/mail_send_read` and tell them where it failed, a
+  send no longer kept (404) saying nothing of whether it went.
+  The service holds the draft to the revision; that the person saw that read is the manual's and the skill's rule.
 - **A mail goes out only on the person's own word.** A flag, a label, a folder and a draft stay inside that
   person's mailbox; `bmo/mail_send` carries a message out to its recipients, so its manifest gives it the host's
   `destructive` hint, and both the manual and the skill say it is called for what that person themselves asked to
