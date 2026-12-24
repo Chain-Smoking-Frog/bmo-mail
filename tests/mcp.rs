@@ -1,8 +1,8 @@
 //! The tools the plugin lists, each input and output a schema carrying the definitions it uses and no other.
 
 use bmo_mail::client::MailClient;
-use bmo_mail::mcp::MailServer;
-use serde_json::Value;
+use bmo_mail::mcp::{MailServer, ToolFailure, tools};
+use serde_json::{Value, json};
 
 /// Fails unless the schema's `$defs` are exactly the ones its body refers to, directly or through each other.
 fn assert_only_used_definitions(schema: &Value, what: &str) {
@@ -64,4 +64,20 @@ fn every_listed_schema_carries_exactly_the_definitions_it_uses() {
     assert_only_used_definitions(&input, &format!("{} input", tool.name));
     assert_only_used_definitions(&output, &format!("{} output", tool.name));
   }
+}
+
+#[tokio::test]
+async fn a_send_without_a_revision_is_refused_before_any_route_is_asked() {
+  let send = tools()
+    .into_iter()
+    .find(|tool| tool.name == "mail_send")
+    .expect("the server lists mail_send");
+  let asked = json!({ "accountName": "box", "draftId": "d1" });
+  // Nothing listens there, so a call that reached for a route would answer `Client`.
+  let answered = send.call(MailClient::new("http://127.0.0.1:9", "x"), asked).await;
+
+  assert!(
+    matches!(&answered, Err(ToolFailure::Arguments(why)) if why.contains("revision")),
+    "{answered:?}"
+  );
 }

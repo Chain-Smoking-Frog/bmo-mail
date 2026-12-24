@@ -30,7 +30,8 @@ pub const MCP: &str = "bmo-mail mcp";
 
 /// What a harness does first with it, which the server tells a harness when it starts.
 pub const ENTRY: &str = "A harness reads a mailbox with mail_messages and mail_thread, writes with mail_draft \
-  and mail_draft_update, and sends with mail_send.";
+  and mail_draft_update, shows the person what mail_draft_read answers, sends with mail_send and that read's \
+  revision once they say to, and checks with mail_send_read that it went.";
 
 /// What a tool's call came to short of the route's answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -258,19 +259,39 @@ struct DraftUpdateInput {
   receipt_requested: Option<bool>,
 }
 
+/// One draft of an account.
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DraftReadInput {
+  account_name: String,
+  draft_id: String,
+}
+
+/// One send of an account.
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SendReadInput {
+  account_name: String,
+  /// The send's id, as mail_send answers it.
+  send_id: String,
+}
+
 /// A draft to send.
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SendInput {
   account_name: String,
   draft_id: String,
+  /// The `revision` of the mail_draft_read whose draft the person was shown and said to send. The draft goes
+  /// only while it is still that.
+  revision: String,
   /// When it goes, in epoch milliseconds, no later than the undo span from now; after the undo span where
   /// absent.
   #[serde(default)]
   send_at: Option<i64>,
 }
 
-/// The ten tools.
+/// The twelve tools.
 pub fn tools() -> Vec<MailTool> {
   vec![
     tool(
@@ -412,18 +433,35 @@ pub fn tools() -> Vec<MailTool> {
       },
     ),
     tool(
+      "mail_draft_read",
+      "One draft as it stands, with its body and its revision: show the person what it says before sending it, \
+       and give mail_send that revision.",
+      "GET /accounts/{accountName}/drafts/{draftId}",
+      |client, asked: DraftReadInput| async move {
+        client.draft(&asked.account_name, &asked.draft_id).await.map_err(ToolFailure::Client)
+      },
+    ),
+    tool(
       "mail_send",
-      "Send a draft: it waits for the account's undo span, or until sendAt, and then goes; the answer's state \
-       is waiting.",
+      "Send a draft, only while it is still what the mail_draft_read of the given revision answered: it waits \
+       for the account's undo span, or until sendAt, and then goes; the answer's state is waiting.",
       "POST /accounts/{accountName}/sends",
       |client, asked: SendInput| async move {
         let send = NewSend {
           draft_id: asked.draft_id,
           send_at: asked.send_at,
-          revision: None,
+          revision: Some(asked.revision),
         };
 
         client.create_send(&asked.account_name, &send).await.map_err(ToolFailure::Client)
+      },
+    ),
+    tool(
+      "mail_send_read",
+      "A send as it stands: waiting, sent, cancelled or failed, and why it failed.",
+      "GET /accounts/{accountName}/sends/{sendId}",
+      |client, asked: SendReadInput| async move {
+        client.send_of(&asked.account_name, &asked.send_id).await.map_err(ToolFailure::Client)
       },
     ),
   ]

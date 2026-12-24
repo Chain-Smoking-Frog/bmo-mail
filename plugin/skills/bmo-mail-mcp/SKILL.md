@@ -1,6 +1,6 @@
 ---
 name: bmo-mail-mcp
-description: How the bmo-mail MCP tools list an account's folders, labels and messages, read a message or a whole conversation, change flags, labels and folders, and write and send a draft, with each tool's arguments and each refusal's next step.
+description: How the bmo-mail MCP tools list an account's folders, labels and messages, read a message or a whole conversation, change flags, labels and folders, and write, read and send a draft, with each tool's arguments and each refusal's next step.
 ---
 
 # bmo-mail-mcp
@@ -51,10 +51,21 @@ under its new `id`: an id names a message in one folder only.
    `{"name": "...", "address": "..."}` (`name` optional), `subject`, `body` as HTML (a plain paragraph is
    `<p>text</p>`), `attachments` to keep by `partId`, `receiptRequested`. Each field given replaces the draft's
    own. A reply's body already holds the quoted original under the signature: read it first and write above it.
-3. `mail_send` with `accountName` and `draftId` sends it. It waits in the service for the account's undo span
-   (ten seconds unless the account sets another), or until `sendAt` (epoch milliseconds, within that span), and
-   then goes; the answer is a send in state `waiting`. The draft is deleted once the message has gone and its
-   copy is in the sent folder.
+3. `mail_draft_read` with `accountName` and `draftId` answers the finished draft with its `revision`. Show the
+   person the recipients, the subject, the attachments and what the body says.
+4. Once they say to send it, `mail_send` with `accountName`, `draftId` and the `revision` of the read you showed
+   them. It waits in the service for the account's undo span (ten seconds unless the account sets another), or
+   until `sendAt` (epoch milliseconds, within that span), and then goes; the answer is a send in state `waiting`.
+   The draft is deleted once the message has gone and, where the account has a sent folder, its copy is in it.
+5. Soon after `sendAt` has passed, `mail_send_read` with `accountName` and `sendId` (the send's `id`) says
+   whether it went; where it failed, tell the person why. A sent send is kept for a minute and a failed one for
+   an hour, so a `not-found` here does not say it failed: read the draft. A draft that is gone went with the
+   send, unless the person threw it away; one that still stands is not known to have gone. Say which, and never
+   send it again on your own.
+
+A send is refused `draft-changed` where the recipients, the subject, the body or the attachments differ from the
+read, `error` naming which: read the draft again, show what differs and ask the person again. Never read it and
+send it at once on your own.
 
 Send only what the person asked to be sent, to the recipients they named.
 
@@ -70,6 +81,7 @@ what the owner may not do also carries `whoMay`, who may do it, and `next`, the 
 | `flag-not-settable` | Drop that flag and use only the flags listed under "Changing a message"; a label goes in `addLabelIds` or `removeLabelIds`. |
 | `unknown-label` | Take a `labelId` from `mail_labels`. |
 | `unknown-folder` | Take a `folderName` from `mail_folders`. |
+| `draft-changed` | The draft is no longer what was read. Read it with `mail_draft_read`, show the person what changed and ask them again before sending. |
 | `no-recipients` | Set `to`, `cc` or `bcc` with `mail_draft_update`, then send again. |
 | `send-too-late` | Give a `sendAt` within the undo span, or leave it out. |
 | `upstream-failed` | The mail server did not answer. Ask again later. |

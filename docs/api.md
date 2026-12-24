@@ -642,7 +642,13 @@ the hosted tool (「The hosted tool」), which decides the person afresh on ever
 | `mail_thread` | `GET /accounts/{accountName}/threads/{threadId}` | `accountName`, `threadId` |
 | `mail_draft` | `POST /accounts/{accountName}/drafts` | `accountName`; `replyTo`, `replyAll`, `forward` |
 | `mail_draft_update` | `PATCH /accounts/{accountName}/drafts/{draftId}` | `accountName`, `draftId`; the fields to change |
-| `mail_send` | `POST /accounts/{accountName}/sends` | `accountName`, `draftId`; `sendAt` |
+| `mail_draft_read` | `GET /accounts/{accountName}/drafts/{draftId}` | `accountName`, `draftId` |
+| `mail_send` | `POST /accounts/{accountName}/sends` | `accountName`, `draftId`, `revision`; `sendAt` |
+| `mail_send_read` | `GET /accounts/{accountName}/sends/{sendId}` | `accountName`, `sendId` |
+
+A draft goes only as the person read it, in the order of 「The hosted tool」: `mail_draft_read` and show the
+person, `mail_send` with that read's `revision` once they say to, read again and ask again on `draft-changed`,
+and `mail_send_read` soon after `sendAt`.
 
 ## The hosted tool
 

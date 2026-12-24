@@ -831,6 +831,11 @@ export interface components {
             originalId?: string | null;
             /** Format: int64 */
             changedAt: number;
+            /**
+             * @description What a send names to go only while the draft is as this answer has it; null in every answer but a
+             *     draft's own read.
+             */
+            revision?: string | null;
         };
         /**
          * @description What a draft is written as.
@@ -1164,6 +1169,11 @@ export interface components {
              * @default null
              */
             sendAt: number | null;
+            /**
+             * @description The `revision` of the read the send was agreed on: the draft goes only while it is still that; sent as
+             *     it stands where left out.
+             */
+            revision?: string | null;
         };
         /** @description An account's settings. */
         Settings: {
@@ -1458,6 +1468,7 @@ export interface components {
          *     - `outside-trash` (422): a message to delete is not in spam or trash
          *     - `no-recipients` (422): a draft to send has no recipient
          *     - `send-too-late` (422): a send's sendAt is past the undo span from now
+         *     - `draft-changed` (422): the draft changed after the read a send names
          *     - `no-receipt-asked` (422): the message asks for no read receipt
          *     - `draft-not-placed` (422): the server did not say where it put a saved draft
          *     - `unknown-kind` (422): a body names a kind of account the service does not declare

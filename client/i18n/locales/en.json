@@ -133,6 +133,7 @@
       "delete_failed": "Couldn't delete forever.",
       "draft_failed": "Couldn't save the draft.",
       "draft_open_failed": "Couldn't open the draft.",
+      "draft-changed": "The draft changed after it was read, so it wasn't sent.",
       "draft-not-placed": "The mail server didn't say where the draft was saved.",
       "editor_failed": "Couldn't load the editor.",
       "failed": "The mail service ran into an error.",

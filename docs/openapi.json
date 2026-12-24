@@ -22,7 +22,7 @@
   "x-harness": {
     "plugin": "bmo-mail",
     "mcp": "bmo-mail mcp",
-    "entry": "A harness reads a mailbox with mail_messages and mail_thread, writes with mail_draft and mail_draft_update, and sends with mail_send."
+    "entry": "A harness reads a mailbox with mail_messages and mail_thread, writes with mail_draft and mail_draft_update, shows the person what mail_draft_read answers, sends with mail_send and that read's revision once they say to, and checks with mail_send_read that it went."
   },
   "tags": [
     {
@@ -2100,6 +2100,7 @@
           "no-recipients",
           "no-from",
           "send-too-late",
+          "draft-changed",
           "failed",
           "upstream-failed",
           "not-ready"
@@ -4082,6 +4083,13 @@
           "changedAt": {
             "type": "integer",
             "format": "int64"
+          },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What a send names to go only while the draft is as this answer has it; null in every answer but a\ndraft's own read."
           }
         },
         "required": [
@@ -5125,6 +5133,13 @@
             "format": "int64",
             "description": "When it goes; after the account's undo span where null.",
             "default": null
+          },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `revision` of the read the send was agreed on: the draft goes only while it is still that; sent as\nit stands where left out."
           }
         },
         "required": [
@@ -5947,7 +5962,7 @@
     },
     "responses": {
       "Error": {
-        "description": "A failure, in the common error shape. The codes:\n- `bad-request` (400): the body, the query or the path is not the shape the route takes\n- `unauthorized` (401): the bearer token is missing or wrong\n- `forbidden` (403): the owner key is missing, or the person it names holds no relation allowing what was asked\n- `no-route` (404): no route answers this method and path\n- `not-found` (404): nothing stands at the key the path names\n- `conflict` (409): an account's or a label's name is taken, or a send has already gone\n- `gone` (410): the events after the number asked for are no longer kept\n- `too-large` (413): a file or a message is past the size the submission server takes\n- `too-many-labels` (422): the account holds the most labels it may\n- `flag-not-settable` (422): a flag is not one a request may set\n- `unknown-label` (422): a body names a label the account does not hold\n- `unknown-folder` (422): a body names a folder the mailbox does not hold\n- `unknown-message` (422): a body names a message the account does not hold\n- `outside-trash` (422): a message to delete is not in spam or trash\n- `no-recipients` (422): a draft to send has no recipient\n- `send-too-late` (422): a send's sendAt is past the undo span from now\n- `no-receipt-asked` (422): the message asks for no read receipt\n- `draft-not-placed` (422): the server did not say where it put a saved draft\n- `unknown-kind` (422): a body names a kind of account the service does not declare\n- `sign-in-failed` (422): the account's servers did not take its sign-in\n- `no-authorization` (422): an authorization is asked for a kind that signs in by password\n- `unknown-authorization` (422): a body names an authorization that is not the owner's, has run out or was used\n- `failed` (500): the service failed\n- `upstream-failed` (502): the mail server or the account service did not answer, or failed\n- `not-ready` (503): the service has no key file to seal an account's secrets with, or no account service to ask relations of",
+        "description": "A failure, in the common error shape. The codes:\n- `bad-request` (400): the body, the query or the path is not the shape the route takes\n- `unauthorized` (401): the bearer token is missing or wrong\n- `forbidden` (403): the owner key is missing, or the person it names holds no relation allowing what was asked\n- `no-route` (404): no route answers this method and path\n- `not-found` (404): nothing stands at the key the path names\n- `conflict` (409): an account's or a label's name is taken, or a send has already gone\n- `gone` (410): the events after the number asked for are no longer kept\n- `too-large` (413): a file or a message is past the size the submission server takes\n- `too-many-labels` (422): the account holds the most labels it may\n- `flag-not-settable` (422): a flag is not one a request may set\n- `unknown-label` (422): a body names a label the account does not hold\n- `unknown-folder` (422): a body names a folder the mailbox does not hold\n- `unknown-message` (422): a body names a message the account does not hold\n- `outside-trash` (422): a message to delete is not in spam or trash\n- `no-recipients` (422): a draft to send has no recipient\n- `send-too-late` (422): a send's sendAt is past the undo span from now\n- `draft-changed` (422): the draft changed after the read a send names\n- `no-receipt-asked` (422): the message asks for no read receipt\n- `draft-not-placed` (422): the server did not say where it put a saved draft\n- `unknown-kind` (422): a body names a kind of account the service does not declare\n- `sign-in-failed` (422): the account's servers did not take its sign-in\n- `no-authorization` (422): an authorization is asked for a kind that signs in by password\n- `unknown-authorization` (422): a body names an authorization that is not the owner's, has run out or was used\n- `failed` (500): the service failed\n- `upstream-failed` (502): the mail server or the account service did not answer, or failed\n- `not-ready` (503): the service has no key file to seal an account's secrets with, or no account service to ask relations of",
         "content": {
           "application/json": {
             "schema": {
@@ -6405,8 +6420,33 @@
       "route": "PATCH /accounts/{accountName}/drafts/{draftId}"
     },
     {
+      "name": "mail_draft_read",
+      "description": "One draft as it stands, with its body and its revision: show the person what it says before sending it, and give mail_send that revision.",
+      "input": {
+        "description": "One draft of an account.",
+        "type": "object",
+        "properties": {
+          "accountName": {
+            "type": "string"
+          },
+          "draftId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "accountName",
+          "draftId"
+        ]
+      },
+      "output": {
+        "$ref": "#/components/schemas/Draft"
+      },
+      "route": "GET /accounts/{accountName}/drafts/{draftId}"
+    },
+    {
       "name": "mail_send",
-      "description": "Send a draft: it waits for the account's undo span, or until sendAt, and then goes; the answer's state is waiting.",
+      "description": "Send a draft, only while it is still what the mail_draft_read of the given revision answered: it waits for the account's undo span, or until sendAt, and then goes; the answer's state is waiting.",
       "input": {
         "description": "A draft to send.",
         "type": "object",
@@ -6415,6 +6455,10 @@
             "type": "string"
           },
           "draftId": {
+            "type": "string"
+          },
+          "revision": {
+            "description": "The `revision` of the mail_draft_read whose draft the person was shown and said to send. The draft goes\nonly while it is still that.",
             "type": "string"
           },
           "sendAt": {
@@ -6430,13 +6474,40 @@
         "additionalProperties": false,
         "required": [
           "accountName",
-          "draftId"
+          "draftId",
+          "revision"
         ]
       },
       "output": {
         "$ref": "#/components/schemas/Send"
       },
       "route": "POST /accounts/{accountName}/sends"
+    },
+    {
+      "name": "mail_send_read",
+      "description": "A send as it stands: waiting, sent, cancelled or failed, and why it failed.",
+      "input": {
+        "description": "One send of an account.",
+        "type": "object",
+        "properties": {
+          "accountName": {
+            "type": "string"
+          },
+          "sendId": {
+            "description": "The send's id, as mail_send answers it.",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "accountName",
+          "sendId"
+        ]
+      },
+      "output": {
+        "$ref": "#/components/schemas/Send"
+      },
+      "route": "GET /accounts/{accountName}/sends/{sendId}"
     }
   ]
 }

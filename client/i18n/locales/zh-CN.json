@@ -133,6 +133,7 @@
       "delete_failed": "无法永久删除。",
       "draft_failed": "无法保存草稿。",
       "draft_open_failed": "无法打开草稿。",
+      "draft-changed": "草稿在读取后有改动，因此未发送。",
       "draft-not-placed": "邮件服务器未返回草稿的保存位置。",
       "editor_failed": "无法加载编辑器。",
       "failed": "邮件服务出错。",
