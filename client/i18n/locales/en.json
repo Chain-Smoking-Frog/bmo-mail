@@ -39,6 +39,7 @@
       "choose": "Select",
       "clear_format": "Clear formatting",
       "clear_search": "Clear search",
+      "close_unsaved": "Close without saving",
       "collapse": "Collapse",
       "column_left": "Insert column left",
       "column_right": "Insert column right",
@@ -326,6 +327,7 @@
       "changed_elsewhere": "The draft was changed elsewhere.",
       "changed_parts": "Changed: {parts}",
       "choose_mail": "Select a message.",
+      "close_unsaved": "The draft couldn't be deleted. What isn't saved will be lost.",
       "deleted": "Deleted forever.",
       "draft_not_opened": "It's in Drafts. Close the message you're writing to open it.",
       "images_hidden": "External images are hidden.",
@@ -386,6 +388,7 @@
     },
     "title": {
       "accounts": "Mail accounts",
+      "close_unsaved": "Close without saving?",
       "filters": "Filters",
       "images": "Images",
       "new_mail": "New message",

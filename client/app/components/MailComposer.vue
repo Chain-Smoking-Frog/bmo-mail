@@ -256,7 +256,7 @@ async function held<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-// What became of a save: a draft changed elsewhere keeps the composer open, so what is written here is not lost.
+// What became of a save.
 type Outcome = "saved" | "failed" | "changed";
 
 function refused(error: unknown, fallback: string): Outcome {
@@ -291,6 +291,10 @@ function save(): Promise<Outcome> {
   return write(saveSaying);
 }
 
+function saveLater(): void {
+  timer = setTimeout(() => void save(), SAVE_AFTER_MS);
+}
+
 watch(
   draft,
   () => {
@@ -298,7 +302,7 @@ watch(
 
     if (open.value && changed.value === null && written()) {
       status.value = "";
-      timer = setTimeout(() => void save(), SAVE_AFTER_MS);
+      saveLater();
     }
   },
   { deep: true },
@@ -341,21 +345,33 @@ async function start(read: () => Promise<Draft>): Promise<boolean> {
   return true;
 }
 
-// Every way out of the composer. What is written on a draft changed elsewhere is on this screen alone, so the
-// composer stays with it, unfolded where the notice is read.
-async function close(): Promise<void> {
+// The composer kept standing on its way out, unfolded where the reason is read; a drawer dragged shut is drawn anew.
+async function stay(): Promise<void> {
+  minimized.value = false;
+  if (draggedShut) drawn.value += 1;
+  await nextTick();
+}
+
+let leaving: Promise<void> | null = null;
+
+// Every way out of the composer but throwing the draft away, asked again while one of them is on its way.
+function close(): Promise<void> {
+  if (leaving === null && closing.value) return Promise.resolve();
+
+  leaving ??= leave().finally(() => (leaving = null));
+
+  return leaving;
+}
+
+// What is written and could not be saved is on this screen alone, so the composer stays with it.
+async function leave(): Promise<void> {
   if (timer !== null) clearTimeout(timer);
 
   closing.value = true;
 
   try {
-    if ((await save()) === "changed") {
-      minimized.value = false;
-      if (draggedShut) drawn.value += 1;
-      await nextTick();
-    } else {
-      open.value = false;
-    }
+    if ((await save()) === "saved") open.value = false;
+    else await stay();
   } finally {
     draggedShut = false;
     closing.value = false;
@@ -442,19 +458,53 @@ async function attach(files: File[]): Promise<void> {
   }
 }
 
+// Whether the composer closes over writing that could be neither saved nor thrown away with its draft.
+function askLosing(): Promise<boolean> {
+  return askQuestion({ title: t("mail.title.close_unsaved"), effect: t("mail.message.close_unsaved"), confirm: t("mail.action.close_unsaved") });
+}
+
+// Throws the draft away; answers whether it is gone, as one another client deleted already is.
+async function throwAway(id: string): Promise<boolean> {
+  try {
+    await write(() => api.value.discardDraft(id));
+  } catch (error) {
+    if (refusalCode(error) !== "not-found") return false;
+  }
+
+  emit("saved", account.value);
+
+  return true;
+}
+
+// Throws the draft away and closes. With nothing unsaved the composer goes at once, and a draft that could not be thrown
+// away stays in the Drafts folder; writing on this screen alone waits for the draft to be gone, and where it is not,
+// goes only as the person says so.
 async function discard(): Promise<void> {
   if (timer !== null) clearTimeout(timer);
 
-  const id = draft.value.id;
+  const { id } = draft.value;
 
-  savedText = snapshot(draft.value);
-  open.value = false;
+  if (!written()) {
+    open.value = false;
+    await throwAway(id);
+
+    return;
+  }
+
+  closing.value = true;
 
   try {
-    await write(() => api.value.discardDraft(id));
-    emit("saved", account.value);
-  } catch {
-    // A draft that could not be thrown away stays in the Drafts folder, where it can be thrown away again.
+    if (!(await throwAway(id)) && !(await askLosing())) {
+      if (changed.value === null) saveLater();
+
+      return await stay();
+    }
+
+    savedText = snapshot(draft.value);
+    open.value = false;
+  } finally {
+    draggedShut = false;
+    closing.value = false;
   }
 }
 
@@ -512,13 +562,13 @@ function askWithout(count: number): Promise<boolean> {
 }
 
 async function send(): Promise<void> {
-  if (timer !== null) clearTimeout(timer);
-
   if (draft.value.to.length + draft.value.cc.length + draft.value.bcc.length === 0) {
     failure.value = t("mail.error.recipient_needed");
 
     return;
   }
+
+  if (timer !== null) clearTimeout(timer);
 
   sending.value = true;
   failure.value = "";

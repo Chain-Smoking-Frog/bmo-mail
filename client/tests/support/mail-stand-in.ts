@@ -70,6 +70,8 @@ export interface StandIn {
   saves: DraftPatch[];
   // Asked before a change of a draft is carried out, which waits for it and is refused where it answers false.
   saving: (patch: DraftPatch) => boolean | Promise<boolean>;
+  // Asked before a draft is read or deleted, or a send is made, the same way.
+  answering: (call: "read" | "discard" | "send") => boolean | Promise<boolean>;
   // How long a send waits before it may go; with none it goes as it is made, else when `passUndoSpan` says so.
   undoSendMs: number;
   // Each send made, with what it was agreed on.
@@ -128,6 +130,7 @@ export function standIn(): StandIn {
     starting: {},
     saves: [],
     saving: () => true,
+    answering: () => true,
     undoSendMs: 0,
     sends: [],
     sent: [],
@@ -453,6 +456,16 @@ function answer(state: StandIn, method: string, path: string, query: URLSearchPa
     return { status: 200, body: answered(found, { revised: Boolean(patch.revision) }) };
   }
 
+  if (method === "DELETE" && what === "drafts" && id !== undefined && under === undefined) {
+    const found = state.drafts.find((one) => one.id === id);
+
+    if (found === undefined) return { status: 404, body: { code: "not-found", error: "No such draft." } };
+
+    state.drafts = state.drafts.filter((one) => one !== found);
+
+    return { status: 204 };
+  }
+
   if (method === "POST" && what === "drafts" && under === "attachments") {
     const found = state.drafts.find((one) => one.id === id);
 
@@ -548,6 +561,14 @@ function answer(state: StandIn, method: string, path: string, query: URLSearchPa
   return null;
 }
 
+// Which of the calls a test may hold or refuse one is; null where it is none of them.
+function heldCall(method: string, path: string): "read" | "discard" | "send" | null {
+  if (method === "POST" && path.endsWith("/sends")) return "send";
+  if (!path.includes("/drafts/")) return null;
+
+  return method === "GET" ? "read" : method === "DELETE" ? "discard" : null;
+}
+
 // The stand-in put behind the screen's calls in a browser context: every fetch the page makes under the
 // relay's `/mail`, the event stream held open with nothing said. A page load under `/mail` is the screen's
 // own and goes to the server.
@@ -567,11 +588,17 @@ export async function standBehind(context: BrowserContext, state: StandIn): Prom
       const body = request.postData();
       const sent: unknown = body === null ? undefined : JSON.parse(body);
 
+      const failed = () => route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ code: "upstream-failed", error: "The server did not answer." }) });
+
       if (request.method() === "PATCH" && path.startsWith(`/accounts/${ACCOUNT}/drafts/`)) {
         state.saves.push(sent as DraftPatch);
 
-        if (!(await state.saving(sent as DraftPatch))) return route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ code: "upstream-failed", error: "The server did not answer." }) });
+        if (!(await state.saving(sent as DraftPatch))) return failed();
       }
+
+      const call = heldCall(request.method(), path);
+
+      if (call !== null && !(await state.answering(call))) return failed();
 
       const given = answer(state, request.method(), path, url.searchParams, sent);
 

@@ -39,6 +39,7 @@
       "choose": "选择",
       "clear_format": "清除格式",
       "clear_search": "清除搜索",
+      "close_unsaved": "不保存并关闭",
       "collapse": "收起",
       "column_left": "在左侧插入列",
       "column_right": "在右侧插入列",
@@ -326,6 +327,7 @@
       "changed_elsewhere": "草稿已在别处更改。",
       "changed_parts": "更改的项目：{parts}",
       "choose_mail": "请选择一封邮件。",
+      "close_unsaved": "无法舍弃草稿。未保存的内容将会丢失。",
       "deleted": "已永久删除。",
       "draft_not_opened": "邮件在草稿箱中。请先关闭正在写的邮件，再打开它。",
       "images_hidden": "外部图片已隐藏。",
@@ -386,6 +388,7 @@
     },
     "title": {
       "accounts": "邮箱账户",
+      "close_unsaved": "不保存就关闭吗？",
       "filters": "过滤器",
       "images": "图片",
       "new_mail": "新邮件",

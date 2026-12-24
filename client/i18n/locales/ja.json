@@ -39,6 +39,7 @@
       "choose": "選択",
       "clear_format": "書式をクリア",
       "clear_search": "検索語をクリア",
+      "close_unsaved": "保存せずに閉じる",
       "collapse": "折りたたむ",
       "column_left": "左に列を挿入",
       "column_right": "右に列を挿入",
@@ -326,6 +327,7 @@
       "changed_elsewhere": "別の場所で下書きが変更されました。",
       "changed_parts": "変更された項目: {parts}",
       "choose_mail": "メールを選択してください。",
+      "close_unsaved": "下書きを破棄できませんでした。保存していない内容は失われます。",
       "deleted": "完全に削除しました。",
       "draft_not_opened": "下書きにあります。作成中のメールを閉じてから開いてください。",
       "images_hidden": "外部画像は非表示になっています。",
@@ -386,6 +388,7 @@
     },
     "title": {
       "accounts": "メールアカウント",
+      "close_unsaved": "保存せずに閉じますか？",
       "filters": "フィルタ",
       "images": "画像",
       "new_mail": "新規メール",

@@ -3,8 +3,9 @@
 // screen: servers and an account added and a server in use not removed, mail moved and labelled by the toolbar
 // and by dragging, a rule's place in the order, changed settings asked about before they close, the recipient
 // fields, a reply's new text kept apart from its quote and its pictures whole as it is sent, no mail sent without a
-// picture unless the person says so, a draft changed elsewhere neither written over nor sent, and an account that
-// moves no mail moving none.
+// picture unless the person says so, a draft changed elsewhere neither written over nor sent, nothing written where it
+// would be lost, writing that could not be saved kept until the person lets it go, and an account that moves no mail
+// moving none.
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
@@ -374,9 +375,7 @@ function loseThePicture(state: StandIn): void {
 }
 
 // The draft's subject and body changed and a file attached by another client.
-function changeElsewhere(state: StandIn): void {
-  const draft = state.drafts[0]!;
-
+function changeElsewhere(state: StandIn, draft = state.drafts[0]!): void {
   draft.subject = "Another subject";
   draft.body = draft.body.replace("<p></p>", "<p>Written elsewhere</p>");
   draft.attachments = [{ partId: "2", name: "plan.txt", mediaType: "text/plain", size: 5 }];
@@ -444,6 +443,11 @@ test("no mail goes where the save that brings a picture back fails, though nothi
   });
 }, drivingBound(2));
 
+// The composer open to writing again, the focus back in the body.
+async function writingAgain(page: Page): Promise<void> {
+  await page.waitForFunction(() => document.activeElement?.closest(".ProseMirror") !== null && document.activeElement?.closest("[inert]") === null, null, { polling: 20, timeout: 10_000 });
+}
+
 // The question asked before a mail goes without the pictures its draft lacks, answered.
 async function answerWithout(page: Page, goes: boolean): Promise<void> {
   const question = page.getByRole("dialog", { name: words.mail.title.send_without_pictures.replace("{n}", "1") });
@@ -467,13 +471,16 @@ test("a reply whose original never held a picture goes without it only once the 
     await answerWithout(page, false);
     expect(state.sends).toEqual([]);
 
+    // The question leaves the person where they were writing.
+    await writingAgain(page);
+    await page.keyboard.type(" and more");
     await sendButton(page).click();
     await answerWithout(page, true);
     await saved(() => state.sent.length === 1);
 
-    expect(state.sent[0]!.body).toContain("An answer");
+    expect(state.sent[0]!.body).toContain("An answer and more");
     expect(state.sends[0]!.agreed.acceptMissingPictures).toEqual(["lost@example.com"]);
-    expect(state.saves.length).toBe(1);
+    expect(state.saves.length).toBe(2);
   });
 }, drivingBound(2));
 
@@ -702,6 +709,192 @@ test("a phone's drawer dragged shut comes back where a change elsewhere keeps th
     await carry(page, grabber, sendButton(page));
     await sendButton(page).waitFor({ state: "detached" });
     expect(state.drafts[0]!.body).toContain("An answer");
+  });
+}, drivingBound(2));
+
+test("nothing is written while the mail goes, the composer closes or the draft is read again, and the writing goes on after", async () => {
+  const state = standIn();
+  let end = (_: boolean) => {};
+  const hold = () => new Promise<boolean>((resolve) => (end = resolve));
+
+  state.moves = true;
+  state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+
+  await onScreen(state, WIDE, async (page) => {
+    const lead = page.locator(".ProseMirror [data-lead]");
+    const failed = page.getByRole("alert").filter({ hasText: words.mail.error["upstream-failed"] });
+    // Keys that would answer the conversation, delete it or leave it were they the page's.
+    const typeWhileHeld = async () => {
+      const address = page.url();
+
+      await page.locator("[inert] .ProseMirror").waitFor();
+      await page.keyboard.type("r#jx");
+      expect(page.url()).toBe(address);
+    };
+    const reads = async (text: string) => {
+      await writingAgain(page);
+      await page.keyboard.type(text.at(-1)!);
+      expect(await lead.textContent()).toBe(text);
+    };
+
+    await (await reply(page)).click();
+    await page.keyboard.type("a");
+
+    // A send refused, and one the service never answers.
+    state.answering = hold;
+    await sendButton(page).click();
+    await typeWhileHeld();
+    end(false);
+    await failed.waitFor();
+    await reads("ab");
+    await sendButton(page).click();
+    await typeWhileHeld();
+    await page.clock.fastForward(61_000);
+    await page.getByRole("alert").filter({ hasText: words.mail.error.send_unanswered }).waitFor();
+    await reads("abc");
+    end(false);
+
+    // A close whose save is refused, and one whose save is never answered.
+    for (const [ended, text] of [["refused", "abcd"], ["unanswered", "abcde"]] as const) {
+      state.saving = hold;
+      await page.getByRole("button", { name: "common.action.close", exact: true }).last().click();
+      await typeWhileHeld();
+      if (ended === "refused") end(false);
+      else await page.clock.fastForward(61_000);
+      await page.getByRole("alert").filter({ hasText: ended === "refused" ? words.mail.error["upstream-failed"] : words.mail.error.draft_failed }).waitFor();
+      await reads(text);
+      end(false);
+    }
+
+    // The changed draft read again, refused, never answered and at last answered.
+    state.saving = () => true;
+    await page.clock.fastForward(4_000);
+    await saved(() => state.drafts[0]!.body.includes("abcde"));
+    changeElsewhere(state);
+    state.drafts[0]!.body = state.drafts[0]!.body.replace("abcde", "Written elsewhere");
+    state.answering = () => true;
+    await sendButton(page).click();
+
+    const openChanged = page.getByRole("button", { name: words.mail.action.open_changed, exact: true });
+
+    await openChanged.waitFor();
+    state.answering = hold;
+    await openChanged.click();
+    await typeWhileHeld();
+    end(false);
+    await failed.waitFor();
+    await writingAgain(page);
+    await openChanged.click();
+    await typeWhileHeld();
+    await page.clock.fastForward(61_000);
+    await page.getByRole("alert").filter({ hasText: words.mail.error.draft_open_failed }).waitFor();
+    await writingAgain(page);
+    end(false);
+    await openChanged.click();
+    await typeWhileHeld();
+    end(true);
+    await openChanged.waitFor({ state: "hidden" });
+    await writingAgain(page);
+    expect(await lead.textContent()).toBe("Written elsewhere");
+
+    expect(state.drafts.length).toBe(1);
+    expect(state.sends).toEqual([]);
+    expect(conversation(state, "m1").folderName).toBe("INBOX");
+  });
+}, drivingBound(2));
+
+test("writing that can be neither saved nor thrown away with its draft goes only once the person says so", async () => {
+  const state = standIn();
+
+  state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+  state.saving = () => false;
+  state.answering = (call) => call !== "discard";
+
+  await onScreen(state, WIDE, async (page) => {
+    const lead = page.locator(".ProseMirror [data-lead]");
+    const discard = page.getByRole("button", { name: words.mail.action.discard_draft, exact: true });
+    const question = page.getByRole("dialog", { name: words.mail.title.close_unsaved });
+
+    await (await reply(page)).click();
+    await page.keyboard.type("An answer");
+    await page.getByRole("button", { name: "common.action.close", exact: true }).last().click();
+    await page.getByRole("alert").filter({ hasText: words.mail.error["upstream-failed"] }).waitFor();
+    expect(await lead.textContent()).toBe("An answer");
+
+    await discard.click();
+    await question.getByText(words.mail.message.close_unsaved).waitFor();
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "hidden" });
+    await writingAgain(page);
+    await page.keyboard.type(" kept");
+    expect(await lead.textContent()).toBe("An answer kept");
+
+    await discard.click();
+    await question.getByRole("button", { name: words.mail.action.close_unsaved, exact: true }).click();
+    await sendButton(page).waitFor({ state: "detached" });
+    expect(state.drafts.length).toBe(1);
+    expect(state.drafts[0]!.body).not.toContain("An answer");
+  });
+}, drivingBound(2));
+
+test("a phone's composer over a draft deleted elsewhere keeps the writing as it is dragged shut, and is discarded", async () => {
+  const state = standIn();
+
+  state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+
+  await onScreen(state, PHONE, async (page) => {
+    await (await reply(page)).click();
+    await page.keyboard.type("An answer");
+    state.drafts = [];
+    await carry(page, page.locator("[data-vaul-handle]"), sendButton(page));
+    await page.getByRole("alert").filter({ hasText: words.mail.error["not-found"] }).waitFor();
+    // Past the drawer's own leaving, which would have it off the page by now.
+    await page.clock.fastForward(2_000);
+    expect(await page.locator(".ProseMirror [data-lead]").textContent()).toBe("An answer");
+    await writingAgain(page);
+
+    await page.getByRole("button", { name: words.mail.action.discard_draft, exact: true }).click();
+    await sendButton(page).waitFor({ state: "detached" });
+  });
+}, drivingBound(2));
+
+test("a read receipt asked for elsewhere stands after a save here, and shows here", async () => {
+  const state = standIn();
+
+  state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+
+  await onScreen(state, WIDE, async (page) => {
+    await (await reply(page)).click();
+    state.drafts[0]!.receiptRequested = true;
+    await page.keyboard.type("An answer");
+    await page.clock.fastForward(4_000);
+    await saved(() => state.drafts[0]!.body.includes("An answer"));
+    await page.getByRole("button", { name: words.mail.action.receipt_off, exact: true }).waitFor();
+    expect(state.drafts[0]!.receiptRequested).toBe(true);
+  });
+}, drivingBound(2));
+
+test("a send taken back while another composer has to stay open says where its draft is", async () => {
+  const state = standIn();
+
+  state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+  state.undoSendMs = 60_000;
+
+  await onScreen(state, WIDE, async (page) => {
+    const answer = page.locator(`button[aria-label="${words.mail.action.reply}"]`).first();
+
+    await reply(page);
+    await sendButton(page).click();
+    await sendButton(page).waitFor({ state: "detached" });
+    await answer.click();
+    await page.locator(".ProseMirror [data-lead] p").first().click();
+    await page.keyboard.type("Another answer");
+    changeElsewhere(state, state.drafts[1]!);
+    await page.getByRole("button", { name: words.mail.action.cancel_send, exact: true }).click();
+    await page.getByText(words.mail.message.draft_not_opened).first().waitFor();
+
+    expect(state.sends.map((one) => one.send.state)).toEqual(["cancelled"]);
+    expect(await page.locator(".ProseMirror [data-lead]").textContent()).toBe("Another answer");
   });
 }, drivingBound(2));
 

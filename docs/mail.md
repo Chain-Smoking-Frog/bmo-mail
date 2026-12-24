@@ -607,7 +607,8 @@ submission server, with its drafts kept in the store.
 ## Writing
 
 - **One composer at a time.** Opening another while one is open saves the first as a draft and
-  replaces it. A composer whose draft changed elsewhere stays in its place, and no other draft is started or read.
+  replaces it. A composer holding writing that could not be saved stays in its place, and no other draft is started
+  or read.
 - **Fields:** from (the accounts), to, cc and bcc with completion from the known addresses,
   subject, body, attachments, and the read-receipt switch. Each field's label stands in a column of
   its own, wide enough to hold the longest of them on one line, and the field takes the rest of the
@@ -689,13 +690,20 @@ submission server, with its drafts kept in the store.
   - Where its recipients, subject, body or attachments differ, the composer says which, and saves and sends nothing
     until the person chooses: what is written here kept, saved over the change with every attachment the draft has,
     or the changed draft opened, asked about first where that throws writing away. Neither sends.
-  - A composer holding writing not saved for that reason does not close.
   - A draft changed elsewhere is not moved to another account.
   - The read-receipt switch is saved only where the person turned it here, and otherwise takes what each answer of the
     draft holds, since a revision does not stand for it.
 - **What the editor changes itself is not writing.** It puts the markup it is handed into its own form, which the
   composer tells from a person's change by the change and not by when it came. So a draft nobody touched is not saved,
   and what is written the moment a draft is on the screen is.
+- **Nothing is written where it would be lost.** While the mail is being sent, the composer closes or a changed draft
+  is read in its place, nothing in the composer can be written or pressed, and no key reaches the page behind but Esc.
+  Each of these ends, failed after a minute without an answer, longer where much is sent, and the focus is back where
+  the person was writing. A send that got no answer may have gone, and the composer says so.
+- **A composer holding writing that could not be saved does not close,** whatever kept the save from being made, and
+  says why. Discarding the draft closes it: at once where nothing is unsaved, and otherwise once the draft is gone,
+  as one deleted elsewhere already is. Where it could not be deleted, the composer closes only as the person says so,
+  told that the writing will be lost.
 - **A picture the draft lacks** is counted over the composer's foot, and Send asks whether to go without. Only a yes
   sends, naming those pictures; it holds for that send alone.
 - **Sending** saves what was written since the last save, and nothing where nothing was. The mail waits for a
@@ -839,7 +847,7 @@ submission server, with its drafts kept in the store.
   read-receipt and discard icons and the send button at the right. A half-written message is not
   thrown away by a press beside it, so neither the modal nor the drawer closes on a press outside
   itself and the drawer is dragged shut by its grabber alone; the back gesture closes any of the
-  three and the draft is saved on its way out, unless it changed elsewhere (「Writing」).
+  three and the draft is saved on its way out; one that could not be saved keeps it open (「Writing」).
 - **A phone in portrait:**
   - The body is the list, and it never leaves it. A thread opens over the list rather than in its
     place — one history step all the same, so a link opens it and Back closes it — and because the
