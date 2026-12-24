@@ -7,6 +7,7 @@ pub mod maildrop;
 pub mod mime;
 pub mod search;
 pub mod session;
+pub mod stream;
 pub mod watcher;
 
 /// The inbox, the maildrop itself.
