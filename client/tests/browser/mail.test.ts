@@ -2,14 +2,15 @@
 // 「Writing」 and 「Filters and spam」), driven in Chromium against a stand-in of the service on one standing
 // screen: servers and an account added and a server in use not removed, mail moved and labelled by the toolbar
 // and by dragging, a rule's place in the order, changed settings asked about before they close, the recipient
-// fields, a reply's new text kept apart from its quote and its pictures whole as it is sent, and an account that
+// fields, a reply's new text kept apart from its quote and its pictures whole as it is sent, no mail sent without a
+// picture unless the person says so, a draft changed elsewhere neither written over nor sent, and an account that
 // moves no mail moving none.
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import words from "../../i18n/locales/ko.json";
 import { CLOSING_MS, STANDING_MS, drivingBound } from "../support/bounds";
-import { ACCOUNT, UNREACHED_HOST, pictureOf, standBehind, standIn } from "../support/mail-stand-in";
+import { ACCOUNT, UNREACHED_HOST, passUndoSpan, pictureOf, standBehind, standIn } from "../support/mail-stand-in";
 import { standScreen } from "../support/screen";
 
 import type { Draft } from "../../shared/mail";
@@ -367,6 +368,30 @@ test("text written in a reply is saved in the place for it, the signature and th
   });
 }, drivingBound(2));
 
+// The draft's picture gone from the service, its name left in the body.
+function loseThePicture(state: StandIn): void {
+  state.drafts[0]!.pictures = [];
+  state.drafts[0]!.missingPictures = [QUOTED.contentId!];
+}
+
+// The draft's subject and body changed and a file attached by another client.
+function changeElsewhere(state: StandIn): void {
+  const draft = state.drafts[0]!;
+
+  draft.subject = "Another subject";
+  draft.body = draft.body.replace("<p></p>", "<p>Written elsewhere</p>");
+  draft.attachments = [{ partId: "2", name: "plan.txt", mediaType: "text/plain", size: 5 }];
+}
+
+// The one draft opened from the drafts folder, as long after as `reply` waits.
+async function openDraft(page: Page, state: StandIn): Promise<void> {
+  state.messages.push({ ...conversation(state, "m1"), id: "m9", threadId: "thread-m9", folderName: "Drafts", internetMessageId: state.drafts[0]!.id });
+  await navRow(page, "drafts").click();
+  await rows(page).first().click();
+  await sendButton(page).waitFor();
+  await page.clock.fastForward(2_000);
+}
+
 // How many of the saves asked carried a picture as its bytes.
 const asBytes = (state: StandIn) => state.saves.filter((one) => one.body?.includes("data:")).length;
 
@@ -381,7 +406,7 @@ test("a picture taken off a draft elsewhere is saved again with its bytes before
   await onScreen(state, WIDE, async (page) => {
     const place = await reply(page);
 
-    state.drafts[0]!.pictures = [];
+    loseThePicture(state);
     await place.click();
     await page.keyboard.type("An answer");
     await page.clock.fastForward(4_000);
@@ -408,7 +433,7 @@ test("no mail goes where the save that brings a picture back fails, though nothi
 
   await onScreen(state, WIDE, async (page) => {
     await reply(page);
-    state.drafts[0]!.pictures = [];
+    loseThePicture(state);
     await sendButton(page).click();
     await page.getByText(words.mail.error["upstream-failed"]).first().waitFor();
     expect(asBytes(state)).toBe(1);
@@ -421,7 +446,17 @@ test("no mail goes where the save that brings a picture back fails, though nothi
   });
 }, drivingBound(2));
 
-test("a picture the quoted original never held is not saved again", async () => {
+// The question asked before a mail goes without the pictures its draft lacks, answered.
+async function answerWithout(page: Page, goes: boolean): Promise<void> {
+  const question = page.getByRole("dialog", { name: words.mail.title.send_without_pictures.replace("{n}", "1") });
+
+  await question.waitFor();
+  if (goes) await question.getByRole("button", { name: words.mail.action.send, exact: true }).click();
+  else await page.keyboard.press("Escape");
+  await question.waitFor({ state: "hidden" });
+}
+
+test("a reply whose original never held a picture goes without it only once the person says so", async () => {
   const state = standIn();
 
   state.starting = replying("lost@example.com", [], ["lost@example.com"]);
@@ -429,13 +464,155 @@ test("a picture the quoted original never held is not saved again", async () => 
   await onScreen(state, WIDE, async (page) => {
     await (await reply(page)).click();
     await page.keyboard.type("An answer");
+    await page.getByText(words.mail.message.pictures_missing.replace("{n}", "1")).waitFor();
     await sendButton(page).click();
+    await answerWithout(page, false);
+    expect(state.sends).toEqual([]);
+
+    await sendButton(page).click();
+    await answerWithout(page, true);
     await saved(() => state.sent.length === 1);
 
-    expect(state.sent[0]!.missingPictures).toEqual(["lost@example.com"]);
+    expect(state.sent[0]!.body).toContain("An answer");
+    expect(state.sends[0]!.agreed.acceptMissingPictures).toEqual(["lost@example.com"]);
     expect(state.saves.length).toBe(1);
   });
 }, drivingBound(2));
+
+test("a picture lost after the send is taken back, or while it waits, is asked about before the mail goes", async () => {
+  const state = standIn();
+
+  state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+  state.undoSendMs = 60_000;
+
+  await onScreen(state, WIDE, async (page) => {
+    await reply(page);
+    await sendButton(page).click();
+    await saved(() => state.sends.length === 1);
+    loseThePicture(state);
+    await page.getByRole("button", { name: words.mail.action.cancel_send, exact: true }).click();
+    await page.getByText(words.mail.message.pictures_missing.replace("{n}", "1")).waitFor();
+    await page.clock.fastForward(2_000);
+    await sendButton(page).click();
+    await answerWithout(page, false);
+    expect(state.sends.map((one) => one.send.state)).toEqual(["cancelled"]);
+
+    // The picture is back as the mail is sent, and lost again while it waits.
+    state.drafts[0]!.pictures = [QUOTED];
+    state.drafts[0]!.missingPictures = [];
+    await page.goBack();
+    await sendButton(page).waitFor({ state: "hidden" });
+    await openDraft(page, state);
+    await sendButton(page).click();
+    await saved(() => state.sends.length === 2);
+    loseThePicture(state);
+    passUndoSpan(state);
+    expect(state.sends[1]!.send.state).toBe("failed");
+    await page.clock.fastForward(63_000);
+    await page.getByRole("button", { name: words.mail.action.open_draft, exact: true }).click();
+    await sendButton(page).waitFor();
+    await page.clock.fastForward(2_000);
+    await sendButton(page).click();
+    await answerWithout(page, true);
+    await saved(() => state.sends.length === 3);
+    passUndoSpan(state);
+
+    expect(state.sent.map((one) => one.missingPictures)).toEqual([[QUOTED.contentId!]]);
+    expect(state.saves).toEqual([]);
+  });
+}, drivingBound(3));
+
+test("a draft changed elsewhere is not sent as it was, and the changed one opened goes with its file", async () => {
+  const state = standIn();
+
+  state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+
+  await onScreen(state, WIDE, async (page) => {
+    await reply(page);
+    changeElsewhere(state);
+    await sendButton(page).click();
+    await page.getByText(words.mail.message.changed_elsewhere).waitFor();
+    expect(await sendButton(page).isDisabled()).toBe(true);
+    expect([state.saves.length, state.sends.length]).toEqual([0, 0]);
+
+    await page.getByRole("button", { name: words.mail.action.open_changed, exact: true }).click();
+    await page.getByText("plan.txt").waitFor();
+    await page.clock.fastForward(2_000);
+    await sendButton(page).click();
+    await saved(() => state.sent.length === 1);
+
+    expect(state.sent[0]!.subject).toBe("Another subject");
+    expect(state.sent[0]!.body).toContain("Written elsewhere");
+    expect(state.sent[0]!.attachments.map((one) => one.name)).toEqual(["plan.txt"]);
+    expect(state.sent[0]!.missingPictures).toEqual([]);
+    expect(state.saves).toEqual([]);
+  });
+}, drivingBound(2));
+
+test("writing not yet saved outlives a change elsewhere, and is sent with the file attached there", async () => {
+  const state = standIn();
+
+  state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+
+  await onScreen(state, WIDE, async (page) => {
+    await (await reply(page)).click();
+    await page.keyboard.type("An answer");
+    changeElsewhere(state);
+    // Esc closes the large modal, never the docked panel, and here it closes neither.
+    await page.getByRole("button", { name: words.mail.action.maximize, exact: true }).click();
+    await page.keyboard.press("Escape");
+    await page.getByText(words.mail.message.changed_elsewhere).waitFor();
+    expect(await page.locator(".ProseMirror [data-lead]").textContent()).toContain("An answer");
+    expect(state.drafts[0]!.body).toContain("Written elsewhere");
+
+    // Opening the changed draft asks first, and Esc keeps the writing.
+    await page.getByRole("button", { name: words.mail.action.open_changed, exact: true }).click();
+    // The question's words are the layer's, which stand here as their key.
+    const question = page.getByRole("dialog", { name: "common.title.discard_changes" });
+
+    await question.waitFor();
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "hidden" });
+
+    await page.getByRole("button", { name: words.mail.action.keep_written, exact: true }).click();
+    await page.getByText("plan.txt").waitFor();
+    await page.getByText(words.mail.message.changed_elsewhere).waitFor({ state: "hidden" });
+    expect(state.sends).toEqual([]);
+    await sendButton(page).click();
+    await saved(() => state.sent.length === 1);
+
+    expect(state.sent[0]!.subject).toBe("Re: First note");
+    expect(state.sent[0]!.body).toContain("An answer");
+    expect(state.sent[0]!.body).not.toContain("Written elsewhere");
+    expect(state.sent[0]!.attachments.map((one) => one.name)).toEqual(["plan.txt"]);
+    expect(state.sent[0]!.pictures).toEqual([QUOTED]);
+  });
+}, drivingBound(2));
+
+test("a mail nobody else touched goes at one press, saved only where something was written", async () => {
+  const state = standIn();
+
+  state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+
+  await onScreen(state, WIDE, async (page) => {
+    await reply(page);
+    await sendButton(page).click();
+    await saved(() => state.sent.length === 1);
+    expect(state.saves).toEqual([]);
+
+    await (await reply(page)).click();
+    await page.keyboard.type("An answer");
+    await page.clock.fastForward(4_000);
+    await saved(() => state.saves.length === 1);
+    await page.keyboard.type(" and more");
+    await sendButton(page).click();
+    await saved(() => state.sent.length === 2);
+
+    expect(state.sent[1]!.body).toContain("An answer and more");
+    expect(state.saves.length).toBe(2);
+    expect(asBytes(state)).toBe(0);
+  });
+}, drivingBound(3));
 
 test("an account that moves no mail has none moved by the `#` key or by a row dragged onto a folder", async () => {
   const state = standIn();
