@@ -430,6 +430,9 @@ labels; one more is refused 422 `too-many-labels`.
 - **A change or an attachment that names a `revision`** is made only while the draft is still that: a draft that
   changed is refused 422 `draft-changed`, as a send is, and nothing of it is changed. One that names none is made on
   the draft as it stands.
+- **The writes of one draft are made one after another:** a change, an attachment and a removal each wait for the one
+  under way, so of two that name one `revision` at the same moment one is made and the other refused. No other draft
+  waits for them.
 - **A draft's attachment** is `partId` (its part in the saved draft), `name`, `mediaType` and `size`. A change
   of `attachments` names the ones to keep by `partId`; a file is added by the attachments route. A file that
   would take the message past the size the submission server takes is refused 413 `too-large`.

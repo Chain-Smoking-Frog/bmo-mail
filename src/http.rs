@@ -34,6 +34,7 @@ use crate::settings::Settings;
 use crate::store::Store;
 use crate::wording::Wording;
 use crate::writing::send::Sends;
+use crate::writing::turns::DraftTurns;
 
 pub use inventory;
 
@@ -320,6 +321,8 @@ pub struct Standing {
   pub wording: Wording,
   /// The sends waiting before they go.
   pub sends: Sends,
+  /// The turns the drafts' writes and sends take.
+  pub draft_turns: DraftTurns,
   /// The lookups of sender logos.
   pub avatars: Avatars,
   /// The mail servers.
@@ -347,6 +350,7 @@ impl Standing {
       events,
       wording,
       sends: Sends::default(),
+      draft_turns: DraftTurns::default(),
       avatars: Avatars::default(),
       servers,
       organisation,

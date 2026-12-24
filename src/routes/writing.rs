@@ -7,6 +7,7 @@ use axum::http::{Method, StatusCode};
 use axum::response::Response;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use tokio::sync::OwnedMutexGuard;
 
 use crate::account_settings::read_settings;
 use crate::fault::MailFault;
@@ -193,19 +194,21 @@ impl Route for ReadDraft {
 
 crate::route!(ReadDraft);
 
-/// The draft a write changes, refused where it is no longer the revision the write names.
+/// The draft a write changes, refused where it is no longer the revision the write names, and the draft's turn,
+/// which the write holds until what it writes is saved.
 async fn written_on(
   mail: &MailContext,
   id: &str,
   read: Option<&DraftRevision>,
-) -> Result<mail::Draft, MailFault> {
+) -> Result<(OwnedMutexGuard<()>, mail::Draft), MailFault> {
+  let turn = mail.standing.draft_turns.take(mail.account.id, id).await;
   let draft = mail.mailbox.draft(id).await?;
 
   if let Some(read) = read {
     read.check(&mail.mailbox.revision(&draft).await?)?;
   }
 
-  Ok(draft)
+  Ok((turn, draft))
 }
 
 /// The draft saved, as a write answers it: with its new revision where the write named the one it was made on.
@@ -264,7 +267,7 @@ impl Route for ChangeDraft {
     let read = named_revision(patch.revision.as_deref())?;
 
     with_account(&mut call, |mail| async move {
-      let mut draft = written_on(&mail, &id, read.as_ref()).await?;
+      let (_turn, mut draft) = written_on(&mail, &id, read.as_ref()).await?;
 
       if let Some(to) = &patch.to {
         draft.to = recipients(to)?;
@@ -344,6 +347,8 @@ impl Route for DeleteDraft {
     let id = call.key("draftId").await?;
 
     with_account(&mut call, |mail| async move {
+      let _turn = mail.standing.draft_turns.take(mail.account.id, &id).await;
+
       mail.mailbox.discard_draft(&id).await?;
 
       Ok(nothing())
@@ -383,7 +388,7 @@ impl Route for CreateAttachment {
       let bytes = STANDARD
         .decode(file.content.trim())
         .map_err(|why| Refused::bad_request(format!("the content is not base64: {why}")))?;
-      let mut draft = written_on(&mail, &id, read.as_ref()).await?;
+      let (_turn, mut draft) = written_on(&mail, &id, read.as_ref()).await?;
       let mut sizes: Vec<u64> = draft
         .attachments
         .iter()

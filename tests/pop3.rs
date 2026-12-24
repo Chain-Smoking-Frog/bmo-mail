@@ -461,6 +461,11 @@ fn ruled_out<T: std::fmt::Debug>(called: Result<T, ClientFailure>) -> (String, S
   }
 }
 
+/// Whether a call was answered that nothing has the id it names.
+fn unknown<T>(called: &Result<T, ClientFailure>) -> bool {
+  matches!(called, Err(ClientFailure::Answered { status: 404, answer: Some(why), .. }) if why.code == "not-found")
+}
+
 /// A reply to the inbox's one message, as it is started.
 async fn started_reply(client: &MailClient) -> Draft {
   let id = client
@@ -1098,6 +1103,107 @@ async fn a_write_naming_a_revision_changes_the_draft_only_while_it_is_still_that
   let sent = ended(client, &client.create_send("box", &send).await.expect("the send is made")).await;
 
   assert_eq!(sent.state, SendState::Sent, "{:?}", sent.failure);
+}
+
+/// A change of a draft's subject and body to the same text.
+fn written(text: &str, revision: Option<String>) -> DraftPatch {
+  DraftPatch {
+    subject: Some(text.to_owned()),
+    body: Some(format!("<p>{text}</p>")),
+    revision,
+    ..DraftPatch::default()
+  }
+}
+
+/// How often two calls are made at once, so that one round's lucky order hides nothing.
+const ROUNDS: usize = 20;
+
+/// Holds two writes made at once on one revision to one taken, which the draft then is, and one refused.
+async fn one_is_taken(client: &MailClient, id: &str, answers: [Result<Draft, ClientFailure>; 2]) {
+  let (taken, refused): (Vec<_>, Vec<_>) = answers.into_iter().partition(Result::is_ok);
+
+  assert_eq!((taken.len(), refused.len()), (1, 1), "one write is taken and one refused");
+
+  let taken = taken.into_iter().flatten().next().expect("the write taken");
+  let stands = client.draft("box", id).await.expect("the draft reads");
+
+  for refused in refused {
+    assert_eq!(ruled_out(refused).0, "draft-changed");
+  }
+
+  assert_eq!(json!(stands), json!(taken), "the draft is what the write taken answered");
+}
+
+#[tokio::test]
+async fn of_two_writes_made_at_once_on_one_revision_one_is_taken_and_the_other_refused() {
+  let fixture = fixture("at-once", &[("u-hello", HELLO)], false).await;
+  let client = &fixture.client;
+  let id = &started_reply(client).await.id;
+  let read = || async { client.draft("box", id).await.expect("the draft reads") };
+  let change = |text: String, revision: Option<String>| async move {
+    client.change_draft("box", id, &written(&text, revision)).await
+  };
+  let attach = |name: String, revision: Option<String>| async move {
+    let file = NewAttachment {
+      name,
+      media_type: "text/plain".to_owned(),
+      content: "aGVsbG8gZmlsZQ==".to_owned(),
+      revision,
+    };
+
+    client.attach("box", id, &file).await
+  };
+
+  for round in 0..ROUNDS {
+    let revision = read().await.revision;
+    let (one, other) = tokio::join!(
+      change(format!("One {round}"), revision.clone()),
+      change(format!("Other {round}"), revision),
+    );
+
+    one_is_taken(client, id, [one, other]).await;
+
+    let revision = read().await.revision;
+    let (attached, changed) = tokio::join!(
+      attach(format!("named-{round}.txt"), revision.clone()),
+      change(format!("Beside a file {round}"), revision),
+    );
+
+    one_is_taken(client, id, [attached, changed]).await;
+
+    // Two that name no revision are both made, the later one on what the earlier one left.
+    let (text, name) = (format!("Unnamed {round}"), format!("unnamed-{round}.txt"));
+    let (attached, changed) = tokio::join!(attach(name.clone(), None), change(text.clone(), None));
+
+    attached.expect("the file is attached");
+    changed.expect("the draft is changed");
+
+    let stands = read().await;
+
+    assert_eq!(stands.subject, text);
+    assert!(stands.attachments.iter().any(|file| file.name == name), "{:?}", stands.attachments);
+  }
+}
+
+#[tokio::test]
+async fn a_draft_thrown_away_as_it_is_saved_stays_thrown_away() {
+  let fixture = fixture("thrown", &[], false).await;
+  let client = &fixture.client;
+
+  for round in 0..ROUNDS {
+    let id = client.create_draft("box", &NewDraft::default()).await.expect("a draft is started").id;
+    let throw = reqwest::Client::new()
+      .delete(format!("{}/accounts/box/drafts/{}", fixture.address, segment(&id)))
+      .bearer_auth(TOKEN)
+      .header("owner-key", OWNER)
+      .send();
+    let patch = written(&format!("Saved {round}"), None);
+    let (saved, thrown) = tokio::join!(client.change_draft("box", &id, &patch), throw);
+
+    assert_eq!(thrown.expect("the service answers").status(), 204);
+    assert!(saved.is_ok() || unknown(&saved), "{saved:?}");
+    assert!(unknown(&client.draft("box", &id).await), "round {round}: the draft came back");
+  }
 }
 
 #[tokio::test]
