@@ -821,8 +821,13 @@ export interface components {
             cc: components["schemas"]["Mailbox"][];
             bcc: components["schemas"]["Mailbox"][];
             subject: string;
-            /** @description The HTML it is written in. */
+            /** @description The HTML it is written in, a picture of its own named by `cid:`. */
             body: string;
+            /**
+             * @description Every picture that goes out in the body, each once.
+             * @default []
+             */
+            pictures: components["schemas"]["DraftPicture"][];
             attachments: components["schemas"]["DraftAttachment"][];
             receiptRequested: boolean;
             inReplyTo?: string | null;
@@ -850,6 +855,26 @@ export interface components {
              */
             name: string | null;
             address: string;
+        };
+        /** @description A picture that goes out in a draft's body, whether the body shows it or hides it. */
+        DraftPicture: {
+            /**
+             * @description What the body names it by, as `cid:<contentId>`; null for one the body spells out itself, in a style or a
+             *     comment.
+             */
+            contentId?: string | null;
+            name: string;
+            mediaType: string;
+            /**
+             * Format: uint64
+             * @description Its bytes; for one the body spells out, as near as its text tells.
+             */
+            size: number;
+            /**
+             * @description The bytes, in base64; null unless the read asked for them, and for a picture without a `contentId`.
+             * @default null
+             */
+            content: string | null;
         };
         /** @description An attachment of a draft: a part of the saved draft. */
         DraftAttachment: {
@@ -1731,7 +1756,10 @@ export interface operations {
     };
     readAccountsDraftsByAccountNameDraftId: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Whether each picture comes with its bytes. */
+                pictureData?: boolean;
+            };
             header: {
                 /** @description The account's id of the person the caller acts for; the console sets it for the person signed in, and what they reach is the relations the account service answers for them. */
                 "Owner-Key": string;

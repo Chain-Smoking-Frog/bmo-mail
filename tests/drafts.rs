@@ -309,3 +309,28 @@ fn a_quote_leaves_out_only_the_pictures_past_its_limit_and_says_so_above_it() {
       .contains("left out")
   );
 }
+
+#[test]
+fn a_picture_the_body_spells_out_where_no_src_shows_it_is_listed_by_its_size() {
+  let mut draft = new_draft("tester@example.com", &settings());
+
+  draft.html = format!(
+    "<p style=\"background:url(data:image/png;base64,{PICTURE})\">a</p><!-- <img src=\"DATA:image/gif;BASE64,{OTHER}\"> -->\
+     <p background=\"data:image/svg+xml,%3Csvg/%3E\">b</p>"
+  );
+
+  let listed: Vec<_> = member("tester", &draft)
+    .pictures
+    .into_iter()
+    .map(|one| (one.content_id, one.name, one.media_type, one.size))
+    .collect();
+
+  assert_eq!(
+    listed,
+    [
+      (None, "image1.png".to_owned(), "image/png".to_owned(), 13),
+      (None, "image2.gif".to_owned(), "image/gif".to_owned(), 11),
+      (None, "image3.svg".to_owned(), "image/svg+xml".to_owned(), 6),
+    ]
+  );
+}

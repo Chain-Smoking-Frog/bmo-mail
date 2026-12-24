@@ -47,8 +47,16 @@
       "type": "string"
     },
     "body": {
-      "description": "The HTML it is written in.",
+      "description": "The HTML it is written in, a picture of its own named by `cid:`.",
       "type": "string"
+    },
+    "pictures": {
+      "description": "Every picture that goes out in the body, each once.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/DraftPicture"
+      },
+      "default": []
     },
     "attachments": {
       "type": "array",
@@ -137,6 +145,44 @@
       },
       "required": [
         "address"
+      ]
+    },
+    "DraftPicture": {
+      "description": "A picture that goes out in a draft's body, whether the body shows it or hides it.",
+      "type": "object",
+      "properties": {
+        "contentId": {
+          "description": "What the body names it by, as `cid:<contentId>`; null for one the body spells out itself, in a style or a\ncomment.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "mediaType": {
+          "type": "string"
+        },
+        "size": {
+          "description": "Its bytes; for one the body spells out, as near as its text tells.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "content": {
+          "description": "The bytes, in base64; null unless the read asked for them, and for a picture without a `contentId`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "name",
+        "mediaType",
+        "size"
       ]
     },
     "DraftAttachment": {

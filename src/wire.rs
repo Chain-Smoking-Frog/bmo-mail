@@ -723,6 +723,31 @@ pub struct DraftAttachment {
   pub size: u64,
 }
 
+/// A picture that goes out in a draft's body, whether the body shows it or hides it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftPicture {
+  /// What the body names it by, as `cid:<contentId>`; null for one the body spells out itself, in a style or a
+  /// comment.
+  pub content_id: Option<String>,
+  pub name: String,
+  pub media_type: String,
+  /// Its bytes; for one the body spells out, as near as its text tells.
+  pub size: u64,
+  /// The bytes, in base64; null unless the read asked for them, and for a picture without a `contentId`.
+  #[serde(default)]
+  pub content: Option<String>,
+}
+
+/// What one draft is read with.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftQuery {
+  /// Whether each picture comes with its bytes.
+  #[serde(default)]
+  pub picture_data: bool,
+}
+
 /// A message being written, saved in the drafts folder.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -737,8 +762,11 @@ pub struct Draft {
   pub cc: Vec<Mailbox>,
   pub bcc: Vec<Mailbox>,
   pub subject: String,
-  /// The HTML it is written in.
+  /// The HTML it is written in, a picture of its own named by `cid:`.
   pub body: String,
+  /// Every picture that goes out in the body, each once.
+  #[serde(default)]
+  pub pictures: Vec<DraftPicture>,
   pub attachments: Vec<DraftAttachment>,
   pub receipt_requested: bool,
   pub in_reply_to: Option<String>,

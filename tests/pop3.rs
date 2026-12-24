@@ -11,10 +11,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bmo_mail::account_settings::write_settings;
-use bmo_mail::client::{ClientFailure, MailClient};
+use bmo_mail::client::{ClientFailure, MailClient, segment};
 use bmo_mail::http::{Standing, router};
 use bmo_mail::labels::label_keyword;
 use bmo_mail::mail::{MailSettings, RuleAction, RuleCondition, RuleField, RuleMatch};
+use bmo_mail::mcp::tools;
 use bmo_mail::secrets::Secrets;
 use bmo_mail::settings::Settings;
 use bmo_mail::store::Store;
@@ -26,6 +27,7 @@ use bmo_mail::wire::{
 use bmo_mail::wording::Wording;
 use bmo_mail::writing::revision::DraftRevision;
 use mail_parser::{MessageParser, MimeHeaders};
+use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -294,6 +296,7 @@ async fn stand_ins(drop: Arc<Mutex<Drop>>, submitted: Arc<Mutex<Submitted>>) -> 
 /// The service answering on a port of its own, its client acting for the owner, and the stand-ins holding the
 /// given maildrop; the account `box` added through the routes, signing in to both stand-ins.
 struct Fixture {
+  address: String,
   standing: Arc<Standing>,
   client: MailClient,
   drop: Arc<Mutex<Drop>>,
@@ -320,7 +323,7 @@ async fn fixture(name: &str, messages: &[(&str, &str)], bare: bool) -> Fixture {
   }));
   let submitted = Arc::new(Mutex::new(Submitted::default()));
   let (pop3, smtp) = stand_ins(Arc::clone(&drop), Arc::clone(&submitted)).await;
-  let client = MailClient::new(address, TOKEN).acting_for(OWNER);
+  let client = MailClient::new(address.clone(), TOKEN).acting_for(OWNER);
   let (pop3, smtp) = (pop3.to_string(), smtp.to_string());
 
   let own = |protocol: Protocol, port: &str| NewServer {
@@ -357,6 +360,7 @@ async fn fixture(name: &str, messages: &[(&str, &str)], bare: bool) -> Fixture {
     .expect("the account signs in to both stand-ins and is kept");
 
   Fixture {
+    address,
     standing,
     client,
     drop,
@@ -1114,7 +1118,13 @@ async fn a_reply_carries_a_picture_its_quote_shows_many_times_once() {
     .await
     .expect("the reply is started");
   let read = client.draft("box", &reply.id).await.expect("the reply reads");
+  let listed: Vec<_> = read
+    .pictures
+    .iter()
+    .map(|one| (one.name.as_str(), one.media_type.as_str(), one.size))
+    .collect();
 
+  assert_eq!(listed, [("image1.png", "image/png", 13)]);
   assert!(!read.body.contains("data:"), "{}", read.body);
   assert_eq!(read.body.matches("src=\"cid:").count(), 51, "{}", read.body);
 
@@ -1160,6 +1170,51 @@ async fn a_reply_carries_a_picture_its_quote_shows_many_times_once() {
     .collect();
 
   assert_eq!(pictures, [b"picture bytes"]);
+}
+
+#[tokio::test]
+async fn a_drafts_answers_hold_the_bytes_of_its_pictures_only_where_a_read_asks_for_them() {
+  let fixture = fixture("bytes", &[("u-pictured", PICTURED)], false).await;
+  let pictured = fixture
+    .client
+    .messages("box", &MessageQuery::default())
+    .await
+    .expect("the inbox lists")
+    .items
+    .remove(0);
+  let call = |name: &'static str, asked: Value| {
+    let tool = tools().into_iter().find(|tool| tool.name == name).expect("the plugin lists the tool");
+    let client = fixture.client.clone();
+
+    async move { tool.call(client, asked).await.expect("the tool answers") }
+  };
+  let started = call("mail_draft", json!({ "accountName": "box", "replyTo": pictured.id })).await;
+  let id = started["id"].as_str().expect("the draft has an id").to_owned();
+  let changed =
+    call("mail_draft_update", json!({ "accountName": "box", "draftId": id, "lead": "An answer" })).await;
+  let read = call("mail_draft_read", json!({ "accountName": "box", "draftId": id })).await;
+
+  for answer in [&started, &changed, &read] {
+    let text = answer.to_string();
+
+    assert!(!text.contains("data:") && !text.contains(PICTURE), "{text}");
+    assert_eq!(answer["pictures"][0]["size"], json!(13), "{text}");
+    assert_eq!(answer["pictures"][0]["content"], Value::Null, "{text}");
+  }
+
+  let asked: Value = reqwest::Client::new()
+    .get(format!("{}/accounts/box/drafts/{}?pictureData=true", fixture.address, segment(&id)))
+    .bearer_auth(TOKEN)
+    .header("owner-key", OWNER)
+    .send()
+    .await
+    .expect("the service answers")
+    .json()
+    .await
+    .expect("the draft reads");
+
+  assert_eq!(asked["pictures"][0]["content"], json!(PICTURE), "{asked}");
+  assert_eq!(asked["body"], read["body"], "the body names its pictures either way");
 }
 
 #[tokio::test]

@@ -16,8 +16,8 @@ use crate::mail::{AttachmentRef, MailAddress, MailMessage, MailRef, Picture};
 use crate::members::address_of;
 use crate::routes::requests::{MailContext, address_shaped, message_at, one_line, with_account};
 use crate::wire::{
-  Address, AddressQuery, Draft, DraftPatch, Mailbox, NewAttachment, NewDraft, NewReceipt, NewSend, Page,
-  Receipt, Send,
+  Address, AddressQuery, Draft, DraftPatch, DraftQuery, Mailbox, NewAttachment, NewDraft, NewReceipt,
+  NewSend, Page, Receipt, Send,
 };
 use crate::writing::addresses::suggest_addresses;
 use crate::writing::compose::{Quoted, forward_draft, new_draft, reply_draft, with_lead};
@@ -197,7 +197,7 @@ impl Route for ReadDraft {
     summary: "One draft.",
     tag: "accounts",
     keys: &[ACCOUNT, DRAFT],
-    query: None,
+    query: Some(inline::<DraftQuery>),
     body: None,
     status: 200,
     answer: Answer::Json(schema::<Draft>),
@@ -207,10 +207,17 @@ impl Route for ReadDraft {
 
   async fn answer(&self, mut call: Call) -> Result<Response, Refused> {
     let id = call.key("draftId").await?;
+    let query: DraftQuery = call.query()?;
 
     with_account(&mut call, |mail| async move {
       let draft = mail.mailbox.draft(&id).await?;
       let mut read = member(mail.name(), &draft);
+
+      if query.picture_data {
+        for (shown, picture) in read.pictures.iter_mut().zip(&draft.pictures) {
+          shown.content = Some(STANDARD.encode(&picture.content));
+        }
+      }
 
       read.revision = Some(mail.mailbox.revision(&draft).await?.to_string());
 

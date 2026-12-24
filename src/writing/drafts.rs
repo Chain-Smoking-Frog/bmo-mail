@@ -24,7 +24,7 @@ use crate::writing::compose::{
   DRAFT_KIND_HEADER, DRAFT_ORIGINAL_HEADER, Purpose, ResolvedAttachment, build_message, escape_html,
   new_message_id, sender_of,
 };
-use crate::writing::pictures::{carry, picture_named};
+use crate::writing::pictures::{carry, file_name, picture_named, spelled_out};
 use crate::writing::staging::read_staged;
 
 /// What a draft's attachments that are parts of a message are read from: the mailbox the message stands in.
@@ -308,6 +308,27 @@ pub async fn save_and_open(
     .ok_or_else(|| MailFault::server("the saved draft could not be read back"))
 }
 
+/// The pictures a draft goes out with: those its body names, in their order, then those it spells out itself.
+fn pictures(draft: &Draft) -> Vec<wire::DraftPicture> {
+  let named = draft
+    .pictures
+    .iter()
+    .map(|picture| (Some(picture.cid.clone()), picture.kind.clone(), picture.content.len()));
+  let spelled = spelled_out(&draft.html).into_iter().map(|(kind, size)| (None, kind, size));
+
+  named
+    .chain(spelled)
+    .enumerate()
+    .map(|(index, (content_id, media_type, size))| wire::DraftPicture {
+      content_id,
+      name: file_name(index, &media_type),
+      media_type,
+      size: size as u64,
+      content: None,
+    })
+    .collect()
+}
+
 /// A draft as a member, under the account it is written from.
 pub fn member(account: &str, draft: &Draft) -> wire::Draft {
   let people = |list: &[MailAddress]| list.iter().map(mailbox).collect();
@@ -325,6 +346,7 @@ pub fn member(account: &str, draft: &Draft) -> wire::Draft {
     bcc: people(&draft.bcc),
     subject: draft.subject.clone(),
     body: draft.html.clone(),
+    pictures: pictures(draft),
     attachments: draft
       .attachments
       .iter()

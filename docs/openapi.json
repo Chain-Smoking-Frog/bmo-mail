@@ -665,6 +665,17 @@
               "minLength": 1,
               "maxLength": 200
             }
+          },
+          {
+            "name": "pictureData",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Whether each picture comes with its bytes.",
+              "default": false
+            },
+            "description": "Whether each picture comes with its bytes."
           }
         ]
       },
@@ -4051,7 +4062,15 @@
           },
           "body": {
             "type": "string",
-            "description": "The HTML it is written in."
+            "description": "The HTML it is written in, a picture of its own named by `cid:`."
+          },
+          "pictures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DraftPicture"
+            },
+            "description": "Every picture that goes out in the body, each once.",
+            "default": []
           },
           "attachments": {
             "type": "array",
@@ -4137,6 +4156,44 @@
           "address"
         ],
         "description": "A name and an address."
+      },
+      "DraftPicture": {
+        "type": "object",
+        "properties": {
+          "contentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the body names it by, as `cid:<contentId>`; null for one the body spells out itself, in a style or a\ncomment."
+          },
+          "name": {
+            "type": "string"
+          },
+          "mediaType": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Its bytes; for one the body spells out, as near as its text tells."
+          },
+          "content": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The bytes, in base64; null unless the read asked for them, and for a picture without a `contentId`.",
+            "default": null
+          }
+        },
+        "required": [
+          "name",
+          "mediaType",
+          "size"
+        ],
+        "description": "A picture that goes out in a draft's body, whether the body shows it or hides it."
       },
       "DraftAttachment": {
         "type": "object",

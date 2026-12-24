@@ -3,10 +3,13 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use lol_html::{RewriteStrSettings, element, rewrite_str};
+use percent_encoding::percent_decode_str;
+use regex::Regex;
 use ring::digest::{Context, SHA256};
 
 use crate::mail::Picture;
@@ -98,6 +101,30 @@ fn data_image(address: &str) -> Option<(String, Vec<u8>)> {
   let content = STANDARD.decode(clean).ok().filter(|content| !content.is_empty())?;
 
   Some((kind, content))
+}
+
+/// A picture spelled out as a `data:` address anywhere in a text: its type, its parameters, and its bytes as they are
+/// written, an SVG whole. A pattern and no parser: it looks in styles, attributes and comments alike.
+static SPELLED_OUT: LazyLock<Regex> = LazyLock::new(|| {
+  Regex::new(r#"(?is)data:(image/[a-z0-9.+-]+)([^,"'<>()]*),(<svg.*?</svg>|[^"'<>()]*)"#)
+    .expect("the picture pattern reads")
+});
+
+/// The pictures still spelled out in a carried markup, where no `src` shows them: the type and the size of each.
+pub fn spelled_out(html: &str) -> Vec<(String, usize)> {
+  SPELLED_OUT
+    .captures_iter(html)
+    .map(|picture| {
+      let written = &picture[3];
+      let size = if picture[2].trim_end().to_ascii_lowercase().ends_with(";base64") {
+        written.chars().filter(|c| !c.is_whitespace()).take_while(|c| *c != '=').count() * 3 / 4
+      } else {
+        percent_decode_str(written).count()
+      };
+
+      (picture[1].to_lowercase(), size)
+    })
+    .collect()
 }
 
 /// The pictures met so far on the way through a markup.
