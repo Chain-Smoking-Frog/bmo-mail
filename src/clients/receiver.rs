@@ -46,10 +46,15 @@ impl Receiver {
   }
 
   /// What `supervisor` is to act as: its own owner account, never another's, beside the reading of the turn it
-  /// is answering. Refused where the receiver knows no supervisor of that name, or where agency registers that
-  /// supervisor under an organisation unit or no owner at all.
-  pub async fn acting_for(&self, supervisor: &str) -> Result<ActingAccount, Failure> {
-    self.acting.get_queried("/acting-account", &[("supervisor", supervisor)]).await
+  /// is answering, in `room` alone where one is named. Refused where the receiver knows no supervisor of that
+  /// name, or where agency registers that supervisor under an organisation unit or no owner at all.
+  pub async fn acting_for(&self, supervisor: &str, room: Option<i64>) -> Result<ActingAccount, Failure> {
+    let room = room.map(|room| room.to_string());
+    let mut query = vec![("supervisor", supervisor)];
+
+    query.extend(room.as_deref().map(|room| ("room", room)));
+
+    self.acting.get_queried("/acting-account", &query).await
   }
 
   /// The node `account` chose to read the service `via` on, as their messenger accounts are chosen; none where
