@@ -269,7 +269,7 @@ const showImages = computed(() => settings.value?.showImages === true);
 const threadsRead = new Map<string, MailMessage[]>();
 
 const list = useTemplateRef<{ focusSearch: () => void }>("list");
-const composer = useTemplateRef<{ start: (draft: import("#shared/mail").Draft) => Promise<void> }>("composer");
+const composer = useTemplateRef<{ start: (read: () => Promise<import("#shared/mail").Draft>) => Promise<void> }>("composer");
 const sides = useTemplateRef<{ panelsRef: Array<{ collapse: () => void; expand: () => void }> }>("sides");
 
 const { segments, place, query, pageNumber, before, unreadOnly, keepCursor, forgetCursors, go, backToList, goToPage, search, onlyUnread } = useMailPlace(accounts, nextBefore);
@@ -620,8 +620,10 @@ async function openConversation(conversation: MailConversation): Promise<void> {
   const first = conversation.messages[0];
 
   if (place.value?.view === "drafts" && first?.internetMessageId != null) {
+    const id = first.internetMessageId;
+
     try {
-      await composer.value?.start(await api.value.openDraft(first.internetMessageId));
+      await composer.value?.start(() => api.value.openDraft(id));
     } catch (error) {
       island.fail(error, t("mail.error.draft_open_failed"));
     }
@@ -635,7 +637,7 @@ async function openConversation(conversation: MailConversation): Promise<void> {
 
 async function compose(): Promise<void> {
   try {
-    await composer.value?.start(await api.value.startDraft("new"));
+    await composer.value?.start(() => api.value.startDraft("new"));
   } catch (error) {
     island.fail(error, t("mail.error.compose_failed"));
   }
@@ -643,14 +645,14 @@ async function compose(): Promise<void> {
 
 async function write(kind: "reply" | "reply-all" | "forward", message: MailMessage): Promise<void> {
   try {
-    await composer.value?.start(await api.value.startDraft(kind, message));
+    await composer.value?.start(() => api.value.startDraft(kind, message));
   } catch (error) {
     island.fail(error, t("mail.error.compose_failed"));
   }
 }
 
 const { onSent } = useMailSending(
-  (draft) => composer.value?.start(draft),
+  (read) => composer.value?.start(read),
   (account) => {
     if (account === place.value?.account) void refreshAll();
   },

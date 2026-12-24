@@ -3,8 +3,9 @@
        the bottom right with minimise, maximise and close buttons; maximise makes it a centred large
        modal. On a phone it is a full-height drawer. The draft is saved a few seconds after the writing
        stops and again when it closes; the Send button sends it, and it waits out the undo span while the
-       page offers to take it back. -->
-  <UDrawer v-if="props.narrow" v-model:open="open" :ui="{ content: 'h-[100dvh]', container: 'flex min-h-0 flex-1 flex-col p-0 gap-0 overflow-hidden', header: 'w-full', body: 'flex min-h-0 flex-1 flex-col' }" handle-only :content="HELD_OPEN">
+       page offers to take it back. A draft another client changed meanwhile is neither saved over nor sent
+       until the person says which of the two stands. -->
+  <UDrawer v-if="props.narrow" :open="open" :ui="{ content: 'h-[100dvh]', container: 'flex min-h-0 flex-1 flex-col p-0 gap-0 overflow-hidden', header: 'w-full', body: 'flex min-h-0 flex-1 flex-col' }" handle-only :content="HELD_OPEN" @update:open="onOpen">
     <template #header>
       <div class="flex w-full items-center gap-2 border-b border-default px-4 py-3">
         <h2 class="min-w-0 flex-1 truncate text-lg font-semibold">{{ title }}</h2>
@@ -14,11 +15,11 @@
       </div>
     </template>
     <template #body>
-      <MailComposeForm v-model="draft" v-bind="formProps" @send="send" @discard="discard" @from="switchFrom" @attach="attach" @failed="failure = $event" />
+      <MailComposeForm v-model="draft" v-bind="formProps" @send="send" @discard="discard" @from="switchFrom" @attach="attach" @failed="failure = $event" @keep="keepWritten" @reopen="openChanged" />
     </template>
   </UDrawer>
 
-  <UModal v-else-if="maximized" v-model:open="open" :content="HELD_OPEN" :ui="{ content: 'sm:max-w-5xl h-[85dvh] flex flex-col', body: 'flex min-h-0 flex-1 flex-col p-0 sm:p-0' }">
+  <UModal v-else-if="maximized" :open="open" :content="HELD_OPEN" :ui="{ content: 'sm:max-w-5xl h-[85dvh] flex flex-col', body: 'flex min-h-0 flex-1 flex-col p-0 sm:p-0' }" @update:open="onOpen">
     <template #header>
       <div class="flex w-full items-center gap-2">
         <h2 class="min-w-0 flex-1 truncate text-lg font-semibold">{{ title }}</h2>
@@ -34,7 +35,7 @@
       </div>
     </template>
     <template #body>
-      <MailComposeForm v-model="draft" v-bind="formProps" @send="send" @discard="discard" @from="switchFrom" @attach="attach" @failed="failure = $event" />
+      <MailComposeForm v-model="draft" v-bind="formProps" @send="send" @discard="discard" @from="switchFrom" @attach="attach" @failed="failure = $event" @keep="keepWritten" @reopen="openChanged" />
     </template>
   </UModal>
 
@@ -60,16 +61,20 @@
         <UButton color="neutral" variant="ghost" size="sm" square icon="i-material-symbols-close" :aria-label="$t('common.action.close')" @click="close" />
       </UTooltip>
     </div>
-    <MailComposeForm v-show="!minimized" v-model="draft" v-bind="formProps" @send="send" @discard="discard" @from="switchFrom" @attach="attach" @failed="failure = $event" />
+    <MailComposeForm v-show="!minimized" v-model="draft" v-bind="formProps" @send="send" @discard="discard" @from="switchFrom" @attach="attach" @failed="failure = $event" @keep="keepWritten" @reopen="openChanged" />
   </section>
   </Teleport>
 </template>
 
 <script setup lang="ts">
+import { askDiscard } from "bmo-ui/app/domain/form-save";
 import { useBackClose } from "bmo-ui/app/domain/layers";
-import { mailFailure } from "../domain/mail-refusals";
+import { countText } from "bmo-ui/app/domain/numbers";
+import { askQuestion } from "bmo-ui/app/domain/question";
+import { mailFailure, refusalCode } from "../domain/mail-refusals";
 import { mailApi } from "../domain/mail-api";
-import { lacksShown, savePictured, showsPicture, stillHeld, withPictureData } from "../domain/mail-pictures";
+import { changedParts, stillShown } from "../domain/mail-draft";
+import { stillHeld, withPictureData, withPictureNames } from "../domain/mail-pictures";
 
 import type { Draft, DraftPatch, MailAccount, MailSend } from "../../shared/mail";
 import type { Ref } from "vue";
@@ -90,7 +95,8 @@ const SAVE_AFTER_MS = 3_000;
 // A half-written message is not thrown away by a press beside it, so the drawer and the modal
 // refuse a press outside themselves and the drawer is dragged shut by its grabber alone. What
 // they do not refuse is Esc, which is how the back gesture closes whatever stands on top of the
-// screen (docs/web.md, 「The back gesture」) — the draft is saved on its way out either way.
+// screen (docs/web.md, 「The back gesture」) — the draft is saved on its way out either way. Every way
+// out reaches `close`, which may keep the composer standing, so their open state is never bound both ways.
 const HELD_OPEN = { onInteractOutside: (event: Event) => event.preventDefault() };
 
 const open = ref(false);
@@ -101,8 +107,14 @@ const sending = ref(false);
 const uploading = ref(false);
 const status = ref("");
 const failure = ref("");
-// What the draft held when it was last saved or opened, so an untouched one is never saved.
-let savedText = "";
+// The service's last answer of the draft: every write names its revision.
+const seen = shallowRef<Draft | null>(null);
+// The draft as it stands on the server where another client changed what a person wrote of it since `seen`. Nothing
+// is saved or sent until the person says which of the two stands.
+const changed = shallowRef<Draft | null>(null);
+// What the screen held when it was last saved or opened, so an untouched draft is never saved; null where a save is
+// owed whatever the screen holds.
+let savedText: string | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 // Every write of the draft — a save, a file attached — waits for the one before it: each answers the draft
 // as it now stands on the server, and two at once would each save over the other.
@@ -117,12 +129,23 @@ const SETTLE_MS = 800;
 const account = computed(() => draft.value?.accountName ?? "");
 const api = computed(() => mailApi(account.value));
 const title = computed(() => (draft.value?.subject ?? "").trim() || t("mail.title.new_mail"));
-const formProps = computed(() => ({ accounts: props.accounts, api: api.value, sending: sending.value, uploading: uploading.value, status: status.value, failure: failure.value }));
+const formProps = computed(() => ({
+  accounts: props.accounts,
+  api: api.value,
+  sending: sending.value,
+  uploading: uploading.value,
+  status: status.value,
+  failure: failure.value,
+  missing: seen.value?.missingPictures.length ?? 0,
+  changed: seen.value === null || changed.value === null ? null : changedParts(seen.value, changed.value),
+}));
 
 // The docked panel is drawn by this screen rather than by the component library, so it is not
-// among what the back gesture finds on the page by itself and says here that it stands.
+// among what the back gesture finds on the page by itself and says here that it stands. The gesture lets go of
+// what it closes, so a panel that is closing does not stand, and one kept open stands anew.
+const closing = ref(false);
 const docked = computed({
-  get: () => open.value && !props.narrow && !maximized.value,
+  get: () => open.value && !closing.value && !props.narrow && !maximized.value,
   set: (value: boolean) => {
     if (!value) void close();
   },
@@ -138,6 +161,10 @@ function snapshot(value: Draft): string {
   return JSON.stringify(patchOf(value));
 }
 
+function written(): boolean {
+  return savedText === null || snapshot(draft.value) !== savedText;
+}
+
 // Runs one write of the draft after the writes before it.
 function write<T>(work: () => Promise<T>): Promise<T> {
   const done = writing.then(work);
@@ -147,46 +174,102 @@ function write<T>(work: () => Promise<T>): Promise<T> {
   return done;
 }
 
-// Takes on what a write's answer says of the copy now standing, whatever was written meanwhile: its attachments, and
-// of the pictures held before the write those it still holds, which the next save names.
-function stands(held: Draft["pictures"], saved: Draft): void {
-  if (draft.value?.id !== saved.id) return;
+// The revision every write names. A draft is taken on from a read or from a write that named one, whose answers
+// always hold it.
+function revision(): string {
+  const read = seen.value?.revision;
 
-  draft.value = { ...draft.value, pictures: stillHeld(held, saved), attachments: saved.attachments, changedAt: saved.changedAt };
+  if (typeof read !== "string") throw new Error("the draft's answer holds no revision");
+
+  return read;
 }
 
-// Saves what is written and not saved yet; answers whether the draft on the server now holds it.
-async function save(): Promise<boolean> {
-  if (draft.value === null || snapshot(draft.value) === savedText) {
-    return true;
-  }
+// Takes on a write's answer, whatever was written meanwhile: its attachments, and of the pictures held before the
+// write those it still holds, which the next save names. `before` is the attachments the write was made on.
+function stands(answer: Draft, before: Draft["attachments"]): void {
+  seen.value = answer;
+  draft.value = {
+    ...draft.value,
+    pictures: stillHeld(draft.value.pictures, answer),
+    attachments: stillShown(draft.value.attachments, before, answer.attachments),
+    changedAt: answer.changedAt,
+  };
+}
 
-  const id = draft.value.id;
+// Saves what is written and not saved yet, inside the queue of writes. A picture the draft holds is named; any other
+// goes as its bytes.
+async function saveWritten(): Promise<void> {
+  if (!written()) return;
+
   const sent = patchOf(draft.value);
-  const text = snapshot(draft.value);
+  const saved = await api.value.saveDraft(draft.value.id, revision(), { ...sent, body: withPictureNames(draft.value.body, draft.value.pictures) });
 
-  return write(async () => {
-    status.value = t("mail.status.saving");
+  savedText = JSON.stringify({ ...sent, attachments: saved.attachments });
+  stands(saved, sent.attachments ?? []);
+}
 
+// Runs work that names the revision last seen, inside the queue of writes. Refused because the draft changed, the
+// draft is read again: where only its pictures came or went, what the screen holds is owed a save, which brings them
+// back, and the work runs once more; anything else is left to the person.
+async function held<T>(work: () => Promise<T>): Promise<T> {
+  for (let again = false; ; again = true) {
     try {
-      // A picture the last answer still held is named; one taken out and brought back goes as its bytes.
-      const held = draft.value?.id === id ? draft.value.pictures : [];
-
-      await savePictured((patch) => api.value.saveDraft(id, patch), sent, held, (saved) => stands(held, saved));
-
-      savedText = text;
-      status.value = t("mail.status.draft_saved");
-      failure.value = "";
-      emit("saved", account.value);
-
-      return true;
+      return await work();
     } catch (error) {
-      status.value = "";
-      failure.value = mailFailure(t, error, t("mail.error.draft_failed"));
+      if (refusalCode(error) !== "draft-changed" || seen.value === null) throw error;
 
-      return false;
+      const now = await api.value.openDraft(draft.value.id).catch(() => null);
+
+      if (now === null) throw error;
+
+      if (again || changedParts(seen.value, now).length > 0) {
+        changed.value = now;
+
+        throw error;
+      }
+
+      const before = seen.value.attachments;
+
+      seen.value = now;
+      savedText = null;
+      draft.value = { ...draft.value, pictures: now.pictures, attachments: stillShown(draft.value.attachments, before, now.attachments) };
     }
-  });
+  }
+}
+
+// What became of a save: a draft changed elsewhere keeps the composer open, so what is written here is not lost.
+type Outcome = "saved" | "failed" | "changed";
+
+function refused(error: unknown, fallback: string): Outcome {
+  // The composer's own notice says it, with the two ways on.
+  failure.value = changed.value === null ? mailFailure(t, error, fallback) : "";
+
+  return refusalCode(error) === "draft-changed" ? "changed" : "failed";
+}
+
+// Saves, inside the queue of writes, saying how it went.
+async function saveSaying(): Promise<Outcome> {
+  if (!written()) return "saved";
+  if (changed.value !== null) return "changed";
+
+  status.value = t("mail.status.saving");
+
+  try {
+    await held(saveWritten);
+    status.value = t("mail.status.draft_saved");
+    failure.value = "";
+    emit("saved", account.value);
+
+    return "saved";
+  } catch (error) {
+    status.value = "";
+
+    return refused(error, t("mail.error.draft_failed"));
+  }
+}
+
+function save(): Promise<Outcome> {
+  return write(saveSaying);
 }
 
 watch(
@@ -194,13 +277,13 @@ watch(
   () => {
     if (timer !== null) clearTimeout(timer);
 
-    if (settling !== null) {
+    if (settling !== null && savedText !== null) {
       savedText = snapshot(draft.value);
 
       return;
     }
 
-    if (open.value && draft.value !== null && snapshot(draft.value) !== savedText) {
+    if (open.value && changed.value === null && written()) {
       status.value = "";
       timer = setTimeout(() => void save(), SAVE_AFTER_MS);
     }
@@ -208,34 +291,85 @@ watch(
   { deep: true },
 );
 
-// Opens the composer on a draft the service already holds; one already open is saved first, as one
-// composer stands at a time.
-async function start(next: Draft): Promise<void> {
-  if (open.value) {
-    await close();
-  }
+// Puts a draft just read on the screen.
+function show(read: Draft): void {
+  if (timer !== null) clearTimeout(timer);
+  if (settling !== null) clearTimeout(settling);
 
-  draft.value = { ...next, body: withPictureData(next.body, next.pictures) };
+  seen.value = read;
+  changed.value = null;
+  draft.value = { ...read, body: withPictureData(read.body, read.pictures) };
   savedText = snapshot(draft.value);
   status.value = "";
   failure.value = "";
-  minimized.value = false;
-  maximized.value = false;
-  open.value = true;
-
-  if (settling !== null) clearTimeout(settling);
-
   settling = setTimeout(() => {
     settling = null;
-    savedText = snapshot(draft.value);
+
+    if (savedText !== null) savedText = snapshot(draft.value);
   }, SETTLE_MS);
 }
 
+// Opens the composer on a draft the service holds or starts, read once the one already open is saved, as one
+// composer stands at a time; where that one stays open, nothing is read or started.
+async function start(read: () => Promise<Draft>): Promise<void> {
+  if (open.value) await close();
+  if (open.value) return;
+
+  await writing;
+
+  show(await read());
+  minimized.value = false;
+  maximized.value = false;
+  open.value = true;
+}
+
+// Every way out of the composer. What is written on a draft changed elsewhere is on this screen alone, so the
+// composer stays with it, unfolded where the notice is read.
 async function close(): Promise<void> {
   if (timer !== null) clearTimeout(timer);
 
-  await save();
-  open.value = false;
+  closing.value = true;
+
+  if ((await save()) === "changed") {
+    minimized.value = false;
+    await nextTick();
+  } else {
+    open.value = false;
+  }
+
+  closing.value = false;
+}
+
+function onOpen(standing: boolean): void {
+  if (!standing) void close();
+}
+
+// What is written here kept over what changed elsewhere, every attachment there kept with it. Nothing is sent.
+async function keepWritten(): Promise<void> {
+  await write(async () => {
+    const now = changed.value;
+
+    if (now === null) return;
+
+    seen.value = now;
+    changed.value = null;
+    savedText = null;
+    draft.value = { ...draft.value, pictures: now.pictures, attachments: now.attachments };
+    await saveSaying();
+  });
+}
+
+// The draft as it was changed elsewhere, in place of what is written here.
+async function openChanged(): Promise<void> {
+  if (written() && !(await askDiscard(t))) return;
+
+  await write(async () => {
+    try {
+      show(await api.value.openDraft(draft.value.id));
+    } catch (error) {
+      failure.value = mailFailure(t, error, t("mail.error.draft_open_failed"));
+    }
+  });
 }
 
 function minimize(): void {
@@ -248,28 +382,30 @@ function maximize(): void {
   maximized.value = true;
 }
 
-// Each file posted to the draft in turn; the draft the service answers carries it as a part of its own.
+// Each file posted to the draft in turn, what is written saved before it; the draft the service answers carries it
+// as a part of its own.
 async function attach(files: File[]): Promise<void> {
   if (timer !== null) clearTimeout(timer);
 
-  await save();
   uploading.value = true;
 
   try {
-    for (const file of files) {
-      const id = draft.value.id;
-      const saved = await write(() => api.value.attach(id, file));
+    await write(async () => {
+      for (const file of files) {
+        await held(async () => {
+          await saveWritten();
 
-      if (draft.value?.id === id) {
-        const held = draft.value.pictures;
+          const before = seen.value?.attachments ?? [];
+          const answer = await api.value.attach(draft.value.id, revision(), file);
 
-        stands(held, saved);
-        // A picture the draft has lost is brought back by the next save.
-        savedText = lacksShown(held, saved) ? "" : snapshot(draft.value);
+          savedText = JSON.stringify({ ...JSON.parse(savedText ?? "{}"), attachments: answer.attachments });
+          stands(answer, before);
+        });
       }
-    }
+    });
+    emit("saved", account.value);
   } catch (error) {
-    failure.value = mailFailure(t, error, t("mail.error.attach_failed"));
+    failure.value = changed.value === null ? mailFailure(t, error, t("mail.error.attach_failed")) : t("mail.error.attach_failed");
   } finally {
     uploading.value = false;
   }
@@ -303,17 +439,38 @@ async function switchFrom(address: string): Promise<void> {
   if (timer !== null) clearTimeout(timer);
 
   try {
-    const started = await write(() => mailApi(target.name).startDraft("new"));
-    const moved = await write(() => mailApi(target.name).saveDraft(started.id, { ...patchOf(before), attachments: [] }));
+    await write(async () => {
+      if (changed.value !== null || seen.value === null) return;
 
-    await write(() => mailApi(account.value).discardDraft(before.id)).catch(() => undefined);
-    // The body moved with its pictures' bytes, which the editor keeps.
-    draft.value = { ...moved, body: before.body, pictures: [] };
-    savedText = snapshot(draft.value);
-    failure.value = before.attachments.length > 0 ? t("mail.message.attachments_left") : "";
+      const now = await api.value.openDraft(before.id);
+
+      if (changedParts(seen.value, now).length > 0) {
+        changed.value = now;
+
+        return;
+      }
+
+      const sender = mailApi(target.name);
+      const sent = { ...patchOf(draft.value), attachments: [] };
+      const left = now.attachments.length > 0;
+      const started = await sender.startDraft("new");
+      const moved = await sender.saveDraft(started.id, started.revision!, sent);
+
+      await api.value.discardDraft(before.id).catch(() => undefined);
+      savedText = JSON.stringify(sent);
+      seen.value = moved;
+      // The body moved with its pictures' bytes, which the editor keeps.
+      draft.value = { ...moved, ...patchOf(draft.value), attachments: [], pictures: [] } as Draft;
+      failure.value = left ? t("mail.message.attachments_left") : "";
+    });
   } catch (error) {
     failure.value = mailFailure(t, error, t("mail.error.draft_failed"));
   }
+}
+
+// Whether a mail goes without the pictures its draft lacks.
+function askWithout(count: number): Promise<boolean> {
+  return askQuestion({ title: t("mail.title.send_without_pictures", { n: countText(count) }), effect: t("mail.message.send_without_pictures"), confirm: t("mail.action.send") });
 }
 
 async function send(): Promise<void> {
@@ -329,32 +486,39 @@ async function send(): Promise<void> {
   failure.value = "";
 
   try {
-    // Another client may have taken a picture off since the last save, so a draft that shows one is saved again
-    // though nothing was written, unless a save still under way does it.
-    if (showsPicture(draft.value.body)) savedText = "";
+    const made = await write(async () => {
+      if (changed.value !== null) return null;
 
-    await writing;
+      const accepted = new Set<string>();
 
-    if (!(await save())) return;
+      return held(async () => {
+        await saveWritten();
 
-    const id = draft.value.id;
-    const held = await write(() => api.value.send(id));
+        const missing = seen.value?.missingPictures ?? [];
+        const untold = missing.filter((name) => !accepted.has(name));
+
+        if (untold.length > 0) {
+          if (!(await askWithout(missing.length))) return null;
+
+          for (const name of missing) accepted.add(name);
+        }
+
+        return api.value.send(draft.value.id, revision(), missing);
+      });
+    });
+
+    if (made === null) return;
 
     // The service holds the send now; nothing of it is saved again as the composer closes.
     savedText = snapshot(draft.value);
     open.value = false;
-    emit("sent", account.value, held);
+    emit("sent", account.value, made);
   } catch (error) {
-    failure.value = mailFailure(t, error, t("mail.error.not_sent"));
+    refused(error, t("mail.error.not_sent"));
   } finally {
     sending.value = false;
   }
 }
-
-// When the modal or the drawer is closed from outside the buttons — Back, Esc — the draft is saved.
-watch(open, (value) => {
-  if (!value && draft.value !== null) void save();
-});
 
 onBeforeUnmount(() => {
   if (timer !== null) clearTimeout(timer);

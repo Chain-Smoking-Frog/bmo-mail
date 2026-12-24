@@ -53,12 +53,27 @@
       </li>
     </ul>
 
+    <p v-if="props.missing > 0" role="status" class="flex shrink-0 items-center gap-2 border-t border-default px-3 py-2 text-sm">
+      <UIcon name="i-material-symbols-warning-outline" class="size-4 shrink-0 text-warning" />
+      {{ $t("mail.message.pictures_missing", { n: countText(props.missing) }) }}
+    </p>
+    <div v-if="props.changed !== null" role="alert" class="flex shrink-0 flex-wrap items-center gap-2 border-t border-default px-3 py-2 text-sm">
+      <UIcon name="i-material-symbols-warning-outline" class="size-4 shrink-0 text-warning" />
+      <p class="min-w-0 flex-1 basis-52">
+        {{ $t("mail.message.changed_elsewhere") }}
+        <span v-if="props.changed.length > 0" class="block">{{ $t("mail.message.changed_parts", { parts: props.changed.map((part) => $t(PART_LABELS[part])).join(" · ") }) }}</span>
+      </p>
+      <div class="ms-auto flex flex-wrap items-center justify-end gap-2">
+        <UButton size="sm" color="neutral" variant="ghost" :label="$t('mail.action.open_changed')" @click="emit('reopen')" />
+        <UButton size="sm" color="neutral" variant="soft" :label="$t('mail.action.keep_written')" @click="emit('keep')" />
+      </div>
+    </div>
     <p v-if="props.failure !== ''" role="alert" class="shrink-0 px-3 py-2 text-sm text-error">{{ props.failure }}</p>
 
     <div class="flex shrink-0 items-center gap-1 border-t border-default px-3 py-2">
       <input ref="picker" type="file" multiple class="hidden" @change="onPick" />
       <UTooltip :text="$t('mail.action.attach_file')">
-        <UButton color="neutral" variant="ghost" square icon="i-material-symbols-attach-file" :aria-label="$t('mail.action.attach_file')" @click="picker?.click()" />
+        <UButton color="neutral" variant="ghost" square icon="i-material-symbols-attach-file" :aria-label="$t('mail.action.attach_file')" :disabled="props.changed !== null" @click="picker?.click()" />
       </UTooltip>
       <UTooltip :text="draft.receiptRequested ? $t('mail.action.receipt_off') : $t('mail.action.receipt_on')">
         <UButton
@@ -75,16 +90,19 @@
         <UButton color="neutral" variant="ghost" square icon="i-material-symbols-delete-outline" :aria-label="$t('mail.action.discard_draft')" @click="emit('discard')" />
       </UTooltip>
       <span v-if="props.status !== ''" class="ms-2 min-w-0 truncate text-sm text-muted">{{ props.status }}</span>
-      <UButton class="ms-auto" :label="$t('mail.action.send')" icon="i-material-symbols-send-outline" :loading="props.sending" :disabled="props.uploading" @click="emit('send')" />
+      <UButton class="ms-auto" :label="$t('mail.action.send')" icon="i-material-symbols-send-outline" :loading="props.sending" :disabled="props.uploading || props.changed !== null" @click="emit('send')" />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { countText } from "bmo-ui/app/domain/numbers";
+
 import { MAIL_FIELD_LABEL, sizeText } from "../domain/mail";
 import { AsyncMailEditor } from "../domain/mail-editor-load";
 
 import type { MailApi } from "../domain/mail-api";
+import type { DraftPart } from "../domain/mail-draft";
 import type { Draft, MailAccount } from "../../shared/mail";
 
 const props = defineProps<{
@@ -95,7 +113,19 @@ const props = defineProps<{
   uploading: boolean;
   status: string;
   failure: string;
+  // How many pictures the body shows that the draft does not hold.
+  missing: number;
+  // What another client changed of the draft since it was last read here, which the person settles before anything
+  // is saved or sent; null where nothing was.
+  changed: DraftPart[] | null;
 }>();
+
+const PART_LABELS: Record<DraftPart, string> = {
+  recipients: "mail.label.recipients",
+  subject: "mail.label.subject",
+  body: "mail.label.body",
+  attachments: "mail.label.attachment",
+};
 
 const emit = defineEmits<{
   send: [];
@@ -104,6 +134,9 @@ const emit = defineEmits<{
   // Files chosen to attach; the composer posts them to the draft one at a time.
   attach: [files: File[]];
   failed: [reason: string];
+  // The two ways on from a draft changed elsewhere: what is written here kept, or the changed draft opened.
+  keep: [];
+  reopen: [];
 }>();
 
 const draft = defineModel<Draft>({ required: true });

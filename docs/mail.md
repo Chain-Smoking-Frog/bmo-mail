@@ -603,7 +603,7 @@ submission server, with its drafts kept in the store.
 ## Writing
 
 - **One composer at a time.** Opening another while one is open saves the first as a draft and
-  replaces it.
+  replaces it. A composer whose draft changed elsewhere stays in its place, and no other draft is started or read.
 - **Fields:** from (the accounts), to, cc and bcc with completion from the known addresses,
   subject, body, attachments, and the read-receipt switch. Each field's label stands in a column of
   its own, wide enough to hold the longest of them on one line, and the field takes the rest of the
@@ -671,25 +671,36 @@ submission server, with its drafts kept in the store.
   until the draft carrying it is saved, and from then on it is a part of the saved draft. A
   forwarded original's attachments are parts of the draft from its start. The total is capped so the
   encoded message stays under the server's `SIZE`; a file past that is refused.
-- **Drafts are saved as the writing goes** — a few seconds after typing stops, and when the
-  composer closes. A save writes the new draft first and deletes the one it replaces afterwards, so
-  a failed save never loses the older copy. The composer names each picture the draft holds and sends
-  the bytes of any other. Where the answer says the draft lacks a picture the editor shows, one another
-  client took off meanwhile, the same save goes once more with every picture's bytes, and never a third
-  time. A reopened draft is parsed back into the composer with its attachments, a part's filename, where
-  absent, being `attachment`. A saved draft whose message names no From keeps none: it is refused where a
-  message ID or a send needs the sender, and the composer offers the accounts to start it from.
-- **Sending** saves the draft first, one that shows a picture even where nothing was written since its
-  last save. The mail waits for a save still under way and does not go where one failed. Then the send
-  waits in the service for the account's undo span, ten seconds until the settings say otherwise, while a
-  notice on the island offers undo send for exactly that long. Taking it back reopens the draft. After the
-  wait the service sends it over submission,
-  appends the copy to the sent folder read where the account has one (a POP3 account has none), deletes
-  the draft and records the recipients as known addresses. A service that stops during the wait leaves
-  the draft in drafts, never a half-sent message. A send that names the revision of a read goes only while
-  the draft's recipients, subject, body, pictures and attachments are what was read (`docs/api.md`, 「Writing」).
-  A draft whose body shows a picture it does not hold goes only where the send accepts that picture by name, held
-  to it before the wait and again as it goes.
+- **Drafts are saved as the writing goes** — a few seconds after typing stops, and when the composer closes. A
+  save writes the new draft first and deletes the one it replaces afterwards, so a failed save never loses the
+  older copy. The composer names each picture the draft holds and sends the bytes of any other. A reopened draft
+  is parsed back into the composer with its attachments, a part's filename, where absent, being `attachment`. A
+  saved draft whose message names no From keeps none: it is refused where a message ID or a send needs the
+  sender, and the composer offers the accounts to start it from.
+- **The composer writes and sends a draft only as it last saw it.** Its saves, its files and its send go one after
+  another, each naming the revision of the service's last answer, so its own saves never stand in its way. Where the
+  draft changed meanwhile it is read again:
+  - Where only its pictures came or went, the composer saves what it shows once, with the bytes it holds, and goes on
+    with what was asked.
+  - Where its recipients, subject, body or attachments differ, the composer says which, and saves and sends nothing
+    until the person chooses: what is written here kept, saved over the change with every attachment the draft has,
+    or the changed draft opened, asked about first where that throws writing away. Neither sends.
+  - A composer holding writing not saved for that reason does not close.
+  - A draft changed elsewhere is not moved to another account.
+- **A picture the draft lacks** is counted over the composer's foot, and Send asks whether to go without. Only a yes
+  sends, naming those pictures; it holds for that send alone.
+- **Sending** saves what was written since the last save, and nothing where nothing was. The mail waits for a
+  save still under way and does not go where one failed. Then the send waits in the service for the account's
+  undo span, ten seconds until the settings say otherwise, while a notice on the island offers undo send for
+  exactly that long. Taking it back reopens the draft. A send that failed is said with why, in the screen's own
+  words; one that failed because the draft changed or lacks a picture stands on the island until it is pressed,
+  and offers to open the draft. A send still on its way as its time comes is asked after again until it has gone
+  or failed. After the wait the service sends it over submission, appends the copy to the sent folder read where
+  the account has one (a POP3 account has none), deletes the draft and records the recipients as known
+  addresses. A service that stops during the wait leaves the draft in drafts, never a half-sent message. A send
+  that names the revision of a read goes only while the draft's recipients, subject, body, pictures and
+  attachments are what was read (`docs/api.md`, 「Writing」). A draft whose body shows a picture it does not hold
+  goes only where the send accepts that picture by name, held to it before the wait and again as it goes.
 
 ## Read receipts
 
@@ -818,7 +829,7 @@ submission server, with its drafts kept in the store.
   read-receipt and discard icons and the send button at the right. A half-written message is not
   thrown away by a press beside it, so neither the modal nor the drawer closes on a press outside
   itself and the drawer is dragged shut by its grabber alone; the back gesture closes any of the
-  three and the draft is saved on its way out.
+  three and the draft is saved on its way out, unless it changed elsewhere (「Writing」).
 - **A phone in portrait:**
   - The body is the list, and it never leaves it. A thread opens over the list rather than in its
     place — one history step all the same, so a link opens it and Back closes it — and because the
