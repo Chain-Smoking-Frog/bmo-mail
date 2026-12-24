@@ -1008,9 +1008,14 @@ async fn a_message_coming_in_slowly_is_read_whole_however_long_it_takes() {
     }
   });
 
-  let client = greeted(Box::new(near)).await.expect("the greeting reads");
-  let mut session = signed_in(client, &account).await.expect("it signs in");
-  let read = session.message(1).await.expect("the slow message reads");
+  let read = tokio::time::timeout(SILENCE * 10, async {
+    let client = greeted(Box::new(near)).await.expect("the greeting reads");
+    let mut session = signed_in(client, &account).await.expect("it signs in");
+
+    session.message(1).await.expect("the slow message reads")
+  })
+  .await
+  .expect("the session ends");
 
   assert_eq!(read.as_deref(), Some(b"Subject: slow\r\n\r\none\r\ntwo".as_slice()));
 }
