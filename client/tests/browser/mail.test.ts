@@ -590,29 +590,34 @@ test("writing not yet saved outlives a change elsewhere, and is sent with the fi
 }, drivingBound(2));
 
 test("a mail nobody else touched goes at one press, saved only where something was written", async () => {
-  const state = standIn();
+  const untouched = standIn();
+  const written = standIn();
 
-  state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+  untouched.starting = replying(QUOTED.contentId!, [QUOTED], []);
+  written.starting = replying(QUOTED.contentId!, [QUOTED], []);
 
-  await onScreen(state, WIDE, async (page) => {
+  await onScreen(untouched, WIDE, async (page) => {
     await reply(page);
     await sendButton(page).click();
-    await saved(() => state.sent.length === 1);
-    expect(state.saves).toEqual([]);
+    await saved(() => untouched.sent.length === 1);
 
+    expect(untouched.saves).toEqual([]);
+  });
+
+  await onScreen(written, WIDE, async (page) => {
     await (await reply(page)).click();
     await page.keyboard.type("An answer");
     await page.clock.fastForward(4_000);
-    await saved(() => state.saves.length === 1);
+    await saved(() => written.saves.length === 1);
     await page.keyboard.type(" and more");
     await sendButton(page).click();
-    await saved(() => state.sent.length === 2);
+    await saved(() => written.sent.length === 1);
 
-    expect(state.sent[1]!.body).toContain("An answer and more");
-    expect(state.saves.length).toBe(2);
-    expect(asBytes(state)).toBe(0);
+    expect(written.sent[0]!.body).toContain("An answer and more");
+    expect(written.saves.length).toBe(2);
+    expect(asBytes(written)).toBe(0);
   });
-}, drivingBound(3));
+}, 2 * drivingBound(2));
 
 test("an account that moves no mail has none moved by the `#` key or by a row dragged onto a folder", async () => {
   const state = standIn();
