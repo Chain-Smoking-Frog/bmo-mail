@@ -16,6 +16,8 @@ import type {
   MailServer,
   MailServerPatch,
   MailSettings,
+  NewMailSend,
+  NewDraftAttachment,
   NewMailAccount,
   NewMailServer,
   NewMailServerTest,
@@ -24,7 +26,8 @@ import type {
 // A stand-in for the mail service behind the screen's relay address (docs/api.md): one account of a kind that
 // declares whether its mailbox moves mail between folders, holding the role folders a test names and the folders
 // of its own it names, the labels it names, a few messages in the inbox, three
-// filter rules, the known addresses it names and the drafts the composer writes; and the mail servers the owner
+// filter rules, the known addresses it names, the drafts the composer writes, each write and send of one held to
+// the revision it names, and the sends that wait out the undo span; and the mail servers the owner
 // reaches — a company's incoming and outgoing server the account stands on and the platform's outgoing one — with
 // the servers of the owner's own added, changed and removed, the connection tests asked and the accounts added on
 // them. It keeps what the screen changes, so a page loaded again reads what an earlier one saved, and it answers
@@ -67,6 +70,10 @@ export interface StandIn {
   saves: DraftPatch[];
   // Asked before a change of a draft is carried out, which waits for it and is refused where it answers false.
   saving: (patch: DraftPatch) => boolean | Promise<boolean>;
+  // How long a send waits before it may go; with none it goes as it is made, else when `passUndoSpan` says so.
+  undoSendMs: number;
+  // Each send made, with what it was agreed on.
+  sends: Array<{ send: MailSend; agreed: NewMailSend }>;
   // Each draft sent, as it stood then.
   sent: Draft[];
   // The owner's accounts, the one above first.
@@ -121,6 +128,8 @@ export function standIn(): StandIn {
     starting: {},
     saves: [],
     saving: () => true,
+    undoSendMs: 0,
+    sends: [],
     sent: [],
     accounts: [{ ...ACCOUNT_BODY }],
     servers: [
@@ -152,7 +161,7 @@ const ACCOUNT_BODY: MailAccount = {
   reachable: true,
 };
 
-const SETTINGS: MailSettings = { signature: "", undoSendMs: 0, readReceipts: false, showImages: false, spamSenders: [] };
+const SETTINGS: Omit<MailSettings, "undoSendMs"> = { signature: "", readReceipts: false, showImages: false, spamSenders: [] };
 
 const page = <T>(items: T[]) => ({ items, more: false });
 
@@ -273,8 +282,66 @@ function renumber(rules: MailRule[]): MailRule[] {
 
 type Answer = { status: number; body?: unknown };
 
-function sendOf(id: string, draftId: string, state: MailSend["state"]): MailSend {
-  return { id, accountName: ACCOUNT, draftId, state, sendAt: Date.UTC(2026, 10, 1, 9) };
+type Refusal = { code: string; error: string; next?: string };
+
+const refused = (body: Refusal): Answer => ({ status: 422, body });
+
+// The parts of a draft its revision stands for, in the order the service writes them.
+const REVISED: Array<[string, (draft: Draft) => unknown]> = [
+  ["recipients", (draft) => [draft.to, draft.cc, draft.bcc]],
+  ["subject", (draft) => draft.subject],
+  ["body", (draft) => [draft.body, draft.pictures]],
+  ["attachments", (draft) => draft.attachments.map((one) => [one.name, one.mediaType, one.size])],
+];
+
+function revisionOf(draft: Draft): string {
+  return REVISED.map(([, held]) => Bun.hash(JSON.stringify(held(draft))).toString(16).padStart(16, "0")).join(".");
+}
+
+// Why a draft no longer is what a write or a send names it as; null where it is, or where none is named.
+function changedSince(draft: Draft, revision: string | null | undefined): Refusal | null {
+  if (revision === null || revision === undefined) return null;
+
+  const read = revision.split(".");
+  const now = revisionOf(draft).split(".");
+  const changed = REVISED.map(([part]) => part).filter((_, index) => read[index] !== now[index]);
+
+  return changed.length === 0 ? null : { code: "draft-changed", error: `the draft changed after it was read: ${changed.join(", ")}`, next: "Read the draft again." };
+}
+
+// Why a draft is not sent as it stands, judged in the order the service judges it; null where it goes.
+function unsendable(draft: Draft, agreed: NewMailSend): Refusal | null {
+  const changed = changedSince(draft, agreed.revision);
+
+  if (changed !== null) return changed;
+  if (draft.to.length + draft.cc.length + draft.bcc.length === 0) return { code: "no-recipients", error: "a message to send has no recipient" };
+
+  const missing = draft.missingPictures.filter((name) => !(agreed.acceptMissingPictures ?? []).includes(name));
+
+  return missing.length === 0 ? null : { code: "missing-pictures", error: `the body shows pictures the draft does not hold: ${missing.join(", ")}`, next: "Read the draft again." };
+}
+
+// A waiting send whose time has come: its draft is sent and let go, or stays with the send failed and its code.
+function depart(state: StandIn, { send, agreed }: StandIn["sends"][number]): void {
+  const draft = state.drafts.find((one) => one.id === send.draftId);
+  const why = draft === undefined ? { code: "not-found", error: "no draft has that id" } : unsendable(draft, agreed);
+
+  if (draft === undefined || why !== null) {
+    Object.assign(send, { state: "failed", failure: why!.error, failureCode: why!.code });
+
+    return;
+  }
+
+  send.state = "sent";
+  state.sent.push(structuredClone(draft));
+  state.drafts = state.drafts.filter((one) => one !== draft);
+}
+
+// The undo span run out for every send still waiting, as the service's own clock has it.
+export function passUndoSpan(state: StandIn): void {
+  for (const one of state.sends) {
+    if (one.send.state === "waiting") depart(state, one);
+  }
 }
 
 // A picture as a draft holds it, named by its type and its bytes alone as the service names one.
@@ -282,10 +349,17 @@ export function pictureOf(mediaType: string, content: string): Draft["pictures"]
   return { contentId: `picture.${Bun.hash(`${mediaType} ${content}`).toString(16)}@inline.invalid`, name: "image.png", mediaType, size: atob(content).length, content };
 }
 
-// A draft's change carried out as the service carries it out: a picture written as its bytes is held and named, one
+// A draft's attachments numbered again by their place, as a saved draft's parts are.
+function numbered(attachments: Draft["attachments"]): Draft["attachments"] {
+  return attachments.map((one, index) => ({ ...one, partId: String(index + 2) }));
+}
+
+// A draft's change carried out as the service carries it out: the attachments named are kept, a picture written as its bytes is held and named, one
 // whose name is gone from the body is let go, and a name no picture held has is listed.
-function change(draft: Draft, patch: DraftPatch): void {
-  Object.assign(draft, patch);
+function change(draft: Draft, { revision: _, attachments, ...fields }: DraftPatch): void {
+  Object.assign(draft, fields);
+
+  if (attachments) draft.attachments = numbered(draft.attachments.filter((one) => attachments.some((kept) => kept.partId === one.partId)));
 
   const held = [...draft.pictures];
 
@@ -303,9 +377,10 @@ function change(draft: Draft, patch: DraftPatch): void {
   draft.missingPictures = names.filter((name) => !held.some((one) => one.contentId === name));
 }
 
-// A draft as the service answers it: its pictures' bytes come only with the read that asks for them.
-function answered(draft: Draft, pictureData: boolean): Draft {
-  return pictureData ? draft : { ...draft, pictures: draft.pictures.map((one) => ({ ...one, content: null })) };
+// A draft as the service answers it: its pictures' bytes come only with the read that asks for them, and its
+// revision with a read and with a write that named one.
+function answered(draft: Draft, { pictureData = false, revised = false }: { pictureData?: boolean; revised?: boolean }): Draft {
+  return { ...draft, pictures: pictureData ? draft.pictures : draft.pictures.map((one) => ({ ...one, content: null })), revision: revised ? revisionOf(draft) : null };
 }
 
 // What the stand-in answers one call, by its method, its path past the relay's `/mail` and its query.
@@ -324,12 +399,12 @@ function answer(state: StandIn, method: string, path: string, query: URLSearchPa
   if (method === "GET" && parts[0] === "avatars") return { status: 404, body: { code: "not-found", error: "No logo." } };
   if (parts[0] !== "accounts" || !state.accounts.some((one) => one.name === parts[1])) return null;
 
-  const [, , what, id] = parts;
+  const [, , what, id, under] = parts;
 
   if (method === "GET" && what === "folders") return { status: 200, body: page(folders(state)) };
   if (method === "GET" && what === "labels") return { status: 200, body: page(state.labels) };
   if (method === "GET" && what === "rules") return { status: 200, body: page(state.rules) };
-  if (method === "GET" && what === "settings") return { status: 200, body: SETTINGS };
+  if (method === "GET" && what === "settings") return { status: 200, body: { ...SETTINGS, undoSendMs: state.undoSendMs } satisfies MailSettings };
   if (method === "GET" && what === "addresses") {
     const words = (query.get("q") ?? "").toLowerCase();
 
@@ -338,7 +413,7 @@ function answer(state: StandIn, method: string, path: string, query: URLSearchPa
 
   if (method === "POST" && what === "drafts" && id === undefined) {
     const draft: Draft = {
-      id: `d${state.drafts.length + 1}`,
+      id: `d${state.drafts.length + state.sent.length + 1}`,
       accountName: ACCOUNT,
       kind: "new",
       from: { name: null, address: ACCOUNT_BODY.address },
@@ -358,30 +433,71 @@ function answer(state: StandIn, method: string, path: string, query: URLSearchPa
 
     state.drafts.push(draft);
 
-    return { status: 200, body: answered(draft, false) };
+    return { status: 200, body: answered(draft, {}) };
   }
 
-  if ((method === "PATCH" || method === "GET") && what === "drafts" && id !== undefined) {
+  if ((method === "PATCH" || method === "GET") && what === "drafts" && id !== undefined && under === undefined) {
     const found = state.drafts.find((one) => one.id === id);
 
     if (found === undefined) return { status: 404, body: { code: "not-found", error: "No such draft." } };
 
-    if (method === "PATCH") change(found, sent as DraftPatch);
+    if (method === "GET") return { status: 200, body: answered(found, { pictureData: query.get("pictureData") === "true", revised: true }) };
 
-    return { status: 200, body: answered(found, method === "GET" && query.get("pictureData") === "true") };
+    const patch = sent as DraftPatch;
+    const changed = changedSince(found, patch.revision);
+
+    if (changed !== null) return refused(changed);
+
+    change(found, patch);
+
+    return { status: 200, body: answered(found, { revised: Boolean(patch.revision) }) };
   }
 
-  if (method === "POST" && what === "sends" && id === undefined) {
-    const found = state.drafts.find((one) => one.id === (sent as { draftId: string }).draftId);
+  if (method === "POST" && what === "drafts" && under === "attachments") {
+    const found = state.drafts.find((one) => one.id === id);
 
     if (found === undefined) return { status: 404, body: { code: "not-found", error: "No such draft." } };
 
-    state.sent.push(structuredClone(found));
+    const file = sent as NewDraftAttachment;
+    const changed = changedSince(found, file.revision);
 
-    return { status: 201, body: sendOf(`s${state.sent.length}`, found.id, "waiting") };
+    if (changed !== null) return refused(changed);
+
+    found.attachments = numbered([...found.attachments, { partId: "", name: file.name, mediaType: file.mediaType, size: atob(file.content).length }]);
+
+    return { status: 201, body: answered(found, { revised: Boolean(file.revision) }) };
   }
 
-  if (method === "GET" && what === "sends" && id !== undefined) return { status: 200, body: sendOf(id, state.sent[0]!.id, "sent") };
+  if (method === "POST" && what === "sends" && id === undefined) {
+    const agreed = sent as NewMailSend;
+    const found = state.drafts.find((one) => one.id === agreed.draftId);
+
+    if (found === undefined) return { status: 404, body: { code: "not-found", error: "No such draft." } };
+
+    const why = unsendable(found, agreed);
+
+    if (why !== null) return refused(why);
+
+    const send: MailSend = { id: `s${state.sends.length + 1}`, accountName: ACCOUNT, draftId: found.id, state: "waiting", sendAt: Date.now() + state.undoSendMs, failure: null, failureCode: null };
+    const made = { ...send };
+
+    state.sends.push({ send, agreed });
+    if (state.undoSendMs === 0) passUndoSpan(state);
+
+    return { status: 201, body: made };
+  }
+
+  if ((method === "GET" || method === "DELETE") && what === "sends" && id !== undefined) {
+    const found = state.sends.find((one) => one.send.id === id)?.send;
+
+    if (found === undefined) return { status: 404, body: { code: "not-found", error: "No such send." } };
+    if (method === "GET") return { status: 200, body: found };
+    if (found.state !== "waiting") return { status: 409, body: { code: "conflict", error: "the send has already gone" } };
+
+    found.state = "cancelled";
+
+    return { status: 204 };
+  }
 
   if (method === "GET" && what === "messages" && id === undefined) {
     const folderName = query.get("folderName");

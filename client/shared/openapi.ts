@@ -830,7 +830,8 @@ export interface components {
             pictures: components["schemas"]["DraftPicture"][];
             /**
              * @description The names the body shows a picture by, as `cid:<name>`, that no picture of the draft has, each once: each
-             *     goes out as a broken picture. A quote may name one its original never held or one past the quote's limit.
+             *     would go out as a broken picture, so a send is refused unless its `acceptMissingPictures` names it. A quote
+             *     may name one its original never held or one past the quote's limit.
              * @default []
              */
             missingPictures: string[];
@@ -843,8 +844,8 @@ export interface components {
             /** Format: int64 */
             changedAt: number;
             /**
-             * @description What a send names to go only while the draft is as this answer has it; null in every answer but a
-             *     draft's own read.
+             * @description What a send, a change or an attachment names to be taken only while the draft is as this answer has it;
+             *     filled by a draft's own read and by a write that named one, null in every other answer.
              */
             revision?: string | null;
         };
@@ -934,6 +935,11 @@ export interface components {
             /** @description The attachments to keep, by `partId`. */
             attachments?: components["schemas"]["DraftAttachment"][] | null;
             receiptRequested?: boolean | null;
+            /**
+             * @description The `revision` of the read the change was made on: nothing is changed unless the draft is still that. The
+             *     answer then holds the saved draft's own.
+             */
+            revision?: string | null;
         };
         /** @description A file to attach to a draft. */
         NewAttachment: {
@@ -941,6 +947,11 @@ export interface components {
             mediaType: string;
             /** @description The file's bytes, in base64. */
             content: string;
+            /**
+             * @description The `revision` of the read the file is added to: nothing is attached unless the draft is still that. The
+             *     answer then holds the saved draft's own.
+             */
+            revision?: string | null;
         };
         /** @description A page of a list. */
         FolderPage: {
@@ -1195,6 +1206,8 @@ export interface components {
             sendAt: number;
             /** @description Why it failed, in English; null unless it did. */
             failure?: string | null;
+            /** @description The code of the refusal it failed on, `upstream-failed` where the mail server failed; null unless it failed. */
+            failureCode?: string | null;
         };
         /**
          * @description Where a send stands.
@@ -1215,6 +1228,11 @@ export interface components {
              *     it stands where left out.
              */
             revision?: string | null;
+            /**
+             * @description The `missingPictures` the person was told of and said to send without, by name. A missing picture not named
+             *     here refuses the send.
+             */
+            acceptMissingPictures?: string[];
         };
         /** @description An account's settings. */
         Settings: {
@@ -1509,7 +1527,8 @@ export interface components {
          *     - `outside-trash` (422): a message to delete is not in spam or trash
          *     - `no-recipients` (422): a draft to send has no recipient
          *     - `send-too-late` (422): a send's sendAt is past the undo span from now
-         *     - `draft-changed` (422): the draft changed after the read a send names
+         *     - `draft-changed` (422): the draft changed after the read a send or a change names
+         *     - `missing-pictures` (422): the body of a draft to send shows a picture the draft does not hold and the send does not accept
          *     - `no-receipt-asked` (422): the message asks for no read receipt
          *     - `draft-not-placed` (422): the server did not say where it put a saved draft
          *     - `no-lead-place` (422): a draft's change gives a lead or a leadText and the draft holds no place for one
