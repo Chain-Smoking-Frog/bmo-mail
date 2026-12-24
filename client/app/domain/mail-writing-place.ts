@@ -52,6 +52,13 @@ export function useWritingPlace(form: Readonly<Ref<{ $el: HTMLElement } | null>>
     if (field !== null) last = field.matches(EDITOR) ? EDITOR : `[aria-label="${CSS.escape(field.getAttribute("aria-label")!)}"]`;
   }
 
+  // The focus put into the body of a draft that took the place of one being written, or the keys still coming would be
+  // shortcuts of the page.
+  function enter(): void {
+    last = EDITOR;
+    giveBack();
+  }
+
   function onKey(event: KeyboardEvent): void {
     const target = event.target as Element;
 
@@ -103,5 +110,5 @@ export function useWritingPlace(form: Readonly<Ref<{ $el: HTMLElement } | null>>
     window.removeEventListener("keydown", onKey, true);
   });
 
-  return { note };
+  return { note, enter };
 }

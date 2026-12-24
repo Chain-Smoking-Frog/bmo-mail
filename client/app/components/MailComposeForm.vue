@@ -93,7 +93,7 @@
           <UButton color="neutral" variant="ghost" square icon="i-material-symbols-delete-outline" :aria-label="$t('mail.action.discard_draft')" @click="emit('discard')" />
         </UTooltip>
         <span v-if="props.status !== ''" class="ms-2 min-w-0 truncate text-sm text-muted">{{ props.status }}</span>
-        <UButton class="ms-auto" :label="$t('mail.action.send')" icon="i-material-symbols-send-outline" :loading="props.sending" :disabled="props.uploading || props.changed !== null" @click="emit('send')" />
+        <UButton class="ms-auto" :label="$t('mail.action.send')" icon="i-material-symbols-send-outline" :loading="props.sending" :disabled="props.uploading || props.switching || props.changed !== null" @click="emit('send')" />
       </div>
     </div>
   </div>
@@ -117,6 +117,8 @@ const props = defineProps<{
   busy: boolean;
   // Whether a file is being attached; sending waits until it is.
   uploading: boolean;
+  // Whether the draft is being moved to another account to send from; sending waits until it is.
+  switching: boolean;
   status: string;
   failure: string;
   // How many pictures the body shows that the draft does not hold.

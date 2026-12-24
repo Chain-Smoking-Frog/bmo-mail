@@ -50,6 +50,8 @@ const ROLE_FOLDERS: Array<Pick<MailFolder, "name" | "role">> = [
   { name: "Trash", role: "trash" },
 ];
 
+type HeldCall = "read" | "discard" | "attach" | "send";
+
 export interface StandIn {
   // Whether the account's kind moves mail between folders, as the kinds the service declares say; null where the
   // service declares no kind at all.
@@ -70,8 +72,8 @@ export interface StandIn {
   saves: DraftPatch[];
   // Asked before a change of a draft is carried out, which waits for it and is refused where it answers false.
   saving: (patch: DraftPatch) => boolean | Promise<boolean>;
-  // Asked before a draft is read or deleted, or a send is made, the same way.
-  answering: (call: "read" | "discard" | "send") => boolean | Promise<boolean>;
+  // Asked before a draft is read or deleted, a file is attached to one, or a send is made, the same way.
+  answering: (call: HeldCall) => boolean | Promise<boolean>;
   // How long a send waits before it may go; with none it goes as it is made, else when `passUndoSpan` says so.
   undoSendMs: number;
   // Each send made, with what it was agreed on.
@@ -400,7 +402,10 @@ function answer(state: StandIn, method: string, path: string, query: URLSearchPa
   if (serverAnswer !== null) return serverAnswer;
   // No sender has a logo, which the service answers as it does a domain it found none for.
   if (method === "GET" && parts[0] === "avatars") return { status: 404, body: { code: "not-found", error: "No logo." } };
-  if (parts[0] !== "accounts" || !state.accounts.some((one) => one.name === parts[1])) return null;
+
+  const account = parts[0] === "accounts" ? state.accounts.find((one) => one.name === parts[1]) : undefined;
+
+  if (account === undefined) return null;
 
   const [, , what, id, under] = parts;
 
@@ -417,9 +422,9 @@ function answer(state: StandIn, method: string, path: string, query: URLSearchPa
   if (method === "POST" && what === "drafts" && id === undefined) {
     const draft: Draft = {
       id: `d${state.drafts.length + state.sent.length + 1}`,
-      accountName: ACCOUNT,
+      accountName: account.name,
       kind: "new",
-      from: { name: null, address: ACCOUNT_BODY.address },
+      from: { name: null, address: account.address },
       to: [],
       cc: [],
       bcc: [],
@@ -491,7 +496,7 @@ function answer(state: StandIn, method: string, path: string, query: URLSearchPa
 
     if (why !== null) return refused(why);
 
-    const send: MailSend = { id: `s${state.sends.length + 1}`, accountName: ACCOUNT, draftId: found.id, state: "waiting", sendAt: Date.now() + state.undoSendMs, failure: null, failureCode: null };
+    const send: MailSend = { id: `s${state.sends.length + 1}`, accountName: account.name, draftId: found.id, state: "waiting", sendAt: Date.now() + state.undoSendMs, failure: null, failureCode: null };
     const made = { ...send };
 
     state.sends.push({ send, agreed });
@@ -562,8 +567,9 @@ function answer(state: StandIn, method: string, path: string, query: URLSearchPa
 }
 
 // Which of the calls a test may hold or refuse one is; null where it is none of them.
-function heldCall(method: string, path: string): "read" | "discard" | "send" | null {
+function heldCall(method: string, path: string): HeldCall | null {
   if (method === "POST" && path.endsWith("/sends")) return "send";
+  if (method === "POST" && path.endsWith("/attachments")) return "attach";
   if (!path.includes("/drafts/")) return null;
 
   return method === "GET" ? "read" : method === "DELETE" ? "discard" : null;

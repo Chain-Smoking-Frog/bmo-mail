@@ -4,8 +4,9 @@
 // and by dragging, a rule's place in the order, changed settings asked about before they close, the recipient
 // fields, a reply's new text kept apart from its quote and its pictures whole as it is sent, no mail sent without a
 // picture unless the person says so, a draft changed elsewhere neither written over nor sent, nothing written where it
-// would be lost, writing that could not be saved kept until the person lets it go, and an account that moves no mail
-// moving none.
+// would be lost, a composer kept where a draft read late, a failed send or a change of account would lose or misplace
+// its mail, writing that could not be saved kept until the person lets it go, and an account that moves no mail moving
+// none.
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
@@ -811,6 +812,138 @@ test("nothing is written while the mail goes, the composer closes or the draft i
     expect(state.drafts.length).toBe(1);
     expect(state.sends).toEqual([]);
     expect(conversation(state, "m1").folderName).toBe("INBOX");
+  });
+}, drivingBound(2));
+
+// The next answer kept back until `end` says whether it comes, `reached` told once it is asked for.
+function heldAnswer() {
+  let end = (_: boolean) => {};
+  let reached = false;
+
+  return {
+    hold: () => {
+      reached = true;
+
+      return new Promise<boolean>((resolve) => (end = resolve));
+    },
+    reached: async () => {
+      await saved(() => reached);
+      reached = false;
+    },
+    end: (comes: boolean) => end(comes),
+  };
+}
+
+const closeButton = (page: Page) => page.getByRole("button", { name: "common.action.close", exact: true }).last();
+
+test("a draft read late takes no place from what is being written, which is saved first or stays", async () => {
+  const state = standIn();
+  const late = heldAnswer();
+
+  await onScreen(state, WIDE, async (page) => {
+    const subject = page.getByRole("textbox", { name: words.mail.label.subject, exact: true });
+    const answer = page.locator(`button[aria-label="${words.mail.action.reply}"]`).first();
+    // A reply whose draft is read late, and a new message opened and written in before it comes.
+    const composeMeanwhile = async (text: string) => {
+      state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+      state.answering = late.hold;
+      await answer.click();
+      await late.reached();
+      state.starting = {};
+      state.answering = () => true;
+      await page.locator(`button[aria-label="${words.mail.action.compose}"]:visible`).first().click();
+      await subject.fill(text);
+    };
+
+    await page.clock.install();
+    await visit(page, "inbox");
+    await rows(page).first().click();
+    await composeMeanwhile("Written meanwhile");
+    late.end(true);
+    await saved(() => state.drafts[1]!.subject === "Written meanwhile");
+    await page.locator(".ProseMirror [data-lead]").waitFor();
+    expect(await subject.inputValue()).toBe("Re: First note");
+    await writingAgain(page);
+    await closeButton(page).click();
+    await sendButton(page).waitFor({ state: "detached" });
+
+    await composeMeanwhile("Not saved");
+    state.saving = () => false;
+    late.end(true);
+    await page.getByRole("alert").filter({ hasText: words.mail.error["upstream-failed"] }).waitFor();
+    expect(await subject.inputValue()).toBe("Not saved");
+  });
+}, drivingBound(2));
+
+test("a composer closed while its mail or its file is on the way stays where that fails, and says why", async () => {
+  const state = standIn();
+  const held = heldAnswer();
+
+  state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+
+  await onScreen(state, WIDE, async (page) => {
+    const failed = page.getByRole("alert").filter({ hasText: words.mail.error["upstream-failed"] });
+    const closeAndFail = async () => {
+      await held.reached();
+      await closeButton(page).click();
+      held.end(false);
+      await writingAgain(page);
+      expect(await failed.isVisible()).toBe(true);
+    };
+
+    await (await reply(page)).click();
+    state.answering = held.hold;
+    await sendButton(page).click();
+    await closeAndFail();
+
+    await page.locator('input[type="file"][multiple]').setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
+    await closeAndFail();
+
+    // The send's own save refused, and the one the close makes after it taken.
+    await page.keyboard.type("An answer");
+    state.saving = held.hold;
+    await sendButton(page).click();
+    await held.reached();
+    await closeButton(page).click();
+    state.saving = () => true;
+    held.end(false);
+    await saved(() => state.drafts[0]!.body.includes("An answer"));
+    await writingAgain(page);
+    expect(await failed.isVisible()).toBe(true);
+    expect(state.sends).toEqual([]);
+
+    await closeButton(page).click();
+    await sendButton(page).waitFor({ state: "detached" });
+  });
+}, drivingBound(2));
+
+test("no mail is sent while its account is being changed, and none goes by itself where that fails", async () => {
+  const state = standIn();
+  const held = heldAnswer();
+  const second = { ...state.accounts[0]!, name: "second", address: "second@example.com", position: 2 };
+
+  state.accounts.push(second);
+  state.starting = replying(QUOTED.contentId!, [QUOTED], []);
+
+  await onScreen(state, WIDE, async (page) => {
+    const change = () => choose(page, control(page, words.mail.label.sender), choice(page, second.address));
+
+    await reply(page);
+    state.answering = held.hold;
+    await change();
+    await held.reached();
+    expect(await sendButton(page).isDisabled()).toBe(true);
+    held.end(false);
+    await page.getByRole("alert").filter({ hasText: words.mail.error["upstream-failed"] }).waitFor();
+    expect(await sendButton(page).isEnabled()).toBe(true);
+    expect(state.sends).toEqual([]);
+
+    state.answering = () => true;
+    await change();
+    await saved(() => state.drafts.some((one) => one.accountName === second.name) && state.drafts.length === 1);
+    await sendButton(page).click();
+    await saved(() => state.sent.length === 1);
+    expect(state.sent[0]!.accountName).toBe(second.name);
   });
 }, drivingBound(2));
 

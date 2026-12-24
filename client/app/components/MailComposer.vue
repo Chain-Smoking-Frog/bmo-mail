@@ -117,6 +117,8 @@ const reading = ref(false);
 const busy = computed(() => sending.value || closing.value || reading.value);
 const place = useWritingPlace(useTemplateRef<{ $el: HTMLElement }>("form"), busy, open);
 const uploading = ref(false);
+// How many changes of the account to send from are asked and not done: until then the mail would go from the old one.
+const switches = ref(0);
 const status = ref("");
 const failure = ref("");
 // The service's last answer of the draft: every write names its revision.
@@ -143,6 +145,7 @@ const formProps = computed(() => ({
   sending: sending.value,
   busy: busy.value,
   uploading: uploading.value,
+  switching: switches.value > 0,
   status: status.value,
   failure: failure.value,
   missing: seen.value?.missingPictures.length ?? 0,
@@ -256,6 +259,16 @@ async function held<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+// How many sends and files have failed, and why the last did: a composer asked to close meanwhile stays to say so.
+let failures = 0;
+let lastFailure = "";
+
+function fail(reason: string): void {
+  failures += 1;
+  lastFailure = reason;
+  failure.value = reason;
+}
+
 // What became of a save.
 type Outcome = "saved" | "failed" | "changed";
 
@@ -329,18 +342,40 @@ function show(read: Draft): void {
   failure.value = "";
 }
 
+// Closes the composer that is open, saved, and waits for its last write. Answers false where it stays open. Looked at
+// again after the wait, since another draft may have been opened meanwhile.
+async function cleared(): Promise<boolean> {
+  do {
+    if (open.value) await close();
+    if (open.value) return false;
+
+    await writing;
+  } while (open.value);
+
+  return true;
+}
+
 // Opens the composer on a draft the service holds or starts, read once the one already open is saved, as one
-// composer stands at a time; where that one stays open, nothing is read or started. Answers whether it opened.
+// composer stands at a time; where that one stays open, nothing is read or started. One opened while the draft was
+// read gives way the same, or stays. Answers whether it opened.
 async function start(read: () => Promise<Draft>): Promise<boolean> {
-  if (open.value) await close();
-  if (open.value) return false;
+  if (!(await cleared())) return false;
 
-  await writing;
+  const found = await read();
+  const replacing = open.value;
 
-  show(await read());
+  if (!(await cleared())) return false;
+
+  show(found);
   minimized.value = false;
   maximized.value = false;
   open.value = true;
+
+  // A phone has no shortcuts, and a focus there would bring its keyboard up unasked.
+  if (replacing && !props.narrow) {
+    await nextTick();
+    place.enter();
+  }
 
   return true;
 }
@@ -363,15 +398,26 @@ function close(): Promise<void> {
   return leaving;
 }
 
-// What is written and could not be saved is on this screen alone, so the composer stays with it.
+// What is written and could not be saved is on this screen alone, so the composer stays with it. It stays too where a
+// send or a file on its way as it was asked to close failed, or the person would take it for gone.
 async function leave(): Promise<void> {
   if (timer !== null) clearTimeout(timer);
+
+  const before = failures;
 
   closing.value = true;
 
   try {
-    if ((await save()) === "saved") open.value = false;
-    else await stay();
+    const outcome = await save();
+
+    if (outcome === "saved" && failures === before) {
+      open.value = false;
+    } else {
+      // A save that went well cleared the reason.
+      if (outcome === "saved") failure.value = lastFailure;
+
+      await stay();
+    }
   } finally {
     draggedShut = false;
     closing.value = false;
@@ -452,7 +498,7 @@ async function attach(files: File[]): Promise<void> {
     });
     emit("saved", account.value);
   } catch (error) {
-    failure.value = changed.value === null ? mailFailure(t, error, t("mail.error.attach_failed")) : t("mail.error.attach_failed");
+    fail(changed.value === null ? mailFailure(t, error, t("mail.error.attach_failed")) : t("mail.error.attach_failed"));
   } finally {
     uploading.value = false;
   }
@@ -512,16 +558,17 @@ async function discard(): Promise<void> {
 // everything written so far, and the first one thrown away. A file attached stays a part of the first
 // draft's message and is not carried over, which the composer says.
 async function switchFrom(address: string): Promise<void> {
-  const before = draft.value;
   const target = props.accounts.find((one) => one.address === address);
 
-  if (target === undefined || target.address === before.from?.address) return;
+  if (target === undefined) return;
 
-  if (timer !== null) clearTimeout(timer);
+  switches.value += 1;
 
   try {
     await write(async () => {
-      if (changed.value !== null || seen.value === null) return;
+      const before = draft.value;
+
+      if (target.address === before.from?.address || changed.value !== null || seen.value === null) return;
 
       const now = await api.value.openDraft(before.id);
 
@@ -553,6 +600,8 @@ async function switchFrom(address: string): Promise<void> {
     });
   } catch (error) {
     failure.value = mailFailure(t, error, t("mail.error.draft_failed"));
+  } finally {
+    switches.value -= 1;
   }
 }
 
@@ -609,6 +658,7 @@ async function send(): Promise<void> {
     emit("sent", account.value, made);
   } catch (error) {
     refused(error, t(asked ? "mail.error.send_unanswered" : "mail.error.not_sent"));
+    fail(failure.value);
   } finally {
     sending.value = false;
   }
