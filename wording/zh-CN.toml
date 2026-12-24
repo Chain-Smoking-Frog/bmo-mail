@@ -17,6 +17,9 @@ subject = "主题：{subject}"
 to = "收件人：{to}"
 cc = "抄送：{cc}"
 
+[quote]
+pictures_left_out = "已省略引用邮件中的 {count} 张图片（{size}）：引用中的图片合计不超过 {limit}。"
+
 [receipt]
 subject = "已读：{subject}"
 body = "{account} 已阅读此邮件：{subject}"

@@ -17,6 +17,9 @@ subject = "件名: {subject}"
 to = "宛先: {to}"
 cc = "Cc: {cc}"
 
+[quote]
+pictures_left_out = "引用したメールの画像{count}点({size})を省きました。引用に入れる画像は合計{limit}までです。"
+
 [receipt]
 subject = "開封確認: {subject}"
 body = "{account} さんがこのメールを開封しました: {subject}"

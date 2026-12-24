@@ -248,3 +248,23 @@ fn every_shipped_language_reads() {
     bmo_mail::wording::Wording::load(&settings(&folder, &chosen)).expect("the words load");
   }
 }
+
+/// A deployment's own file written before the words over a quote were still starts the service, which takes those
+/// words as shipped in the file's language.
+#[test]
+fn a_file_without_the_words_over_a_quote_takes_the_shipped_ones() {
+  let folder = scratch("words", "older");
+  let chosen = settings(&folder, &[("BMO_MAIL_WORDING__LANGUAGE", "en".to_owned())]);
+  let shipped = bmo_mail::wording::Wording::load(&chosen).expect("the shipped words load");
+  let mut older: toml::Table = include_str!("../wording/en.toml").parse().expect("the shipped file reads");
+
+  older.remove("quote").expect("the shipped file holds the words");
+  older["reply"]["attribution"] = "{from}:".into();
+  std::fs::create_dir_all(folder.join("wording")).expect("the folder is made");
+  std::fs::write(folder.join("wording").join("en.toml"), older.to_string()).expect("the file is written");
+
+  let words = bmo_mail::wording::Wording::load(&chosen).expect("the older file loads");
+
+  assert_eq!(words.reply.attribution, "{from}:", "the file's own words are read");
+  assert_eq!(words.quote.pictures_left_out, shipped.quote.pictures_left_out);
+}

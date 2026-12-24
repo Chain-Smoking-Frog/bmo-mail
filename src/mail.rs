@@ -189,6 +189,16 @@ pub enum DraftKind {
   Forward,
 }
 
+/// A picture a message being written shows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Picture {
+  /// The content id the markup names it by, without angle brackets.
+  pub cid: String,
+  #[serde(rename = "type")]
+  pub kind: String,
+  pub content: Vec<u8>,
+}
+
 /// A message being written.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -199,7 +209,10 @@ pub struct Draft {
   pub cc: Vec<MailAddress>,
   pub bcc: Vec<MailAddress>,
   pub subject: String,
+  /// The markup, which names a picture of its own by `cid:`, or holds it as a `data:` address until it is saved.
   pub html: String,
+  /// The pictures the markup may name. One it does not name goes out with no message built from the draft.
+  pub pictures: Vec<Picture>,
   pub attachments: Vec<AttachmentRef>,
   /// Whether a read receipt is asked for.
   pub receipt: bool,

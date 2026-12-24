@@ -17,6 +17,9 @@ subject = "Subject: {subject}"
 to = "To: {to}"
 cc = "Cc: {cc}"
 
+[quote]
+pictures_left_out = "Pictures left out of the quoted message: {count} ({size}). A quote carries at most {limit} of pictures."
+
 [receipt]
 subject = "Read: {subject}"
 body = "{account} opened this message: {subject}"

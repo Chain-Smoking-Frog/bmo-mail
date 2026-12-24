@@ -17,6 +17,9 @@ subject = "제목: {subject}"
 to = "받는사람: {to}"
 cc = "참조: {cc}"
 
+[quote]
+pictures_left_out = "인용한 메일의 그림 {count}개({size})를 뺐습니다. 인용에는 그림을 합해서 {limit}까지만 넣습니다."
+
 [receipt]
 subject = "읽음 확인: {subject}"
 body = "{account} 님이 이 메일을 열어 보았습니다: {subject}"

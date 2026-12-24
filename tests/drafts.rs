@@ -7,16 +7,17 @@ use std::path::Path;
 use bmo_mail::adapters::Pending;
 use bmo_mail::fault::MailFault;
 use bmo_mail::mail::{
-  Draft, DraftKind, MailAddress, MailListMessage, MailMessage, MailRef, MailSettings, OpenedPart,
+  Draft, DraftKind, MailAddress, MailListMessage, MailMessage, MailRef, MailSettings, OpenedPart, Picture,
 };
 use bmo_mail::settings::Settings;
 use bmo_mail::wording::Wording;
 use bmo_mail::writing::compose::{
-  Purpose, ResolvedAttachment, build_message, new_draft, reply_draft, with_lead,
+  Purpose, Quoted, ResolvedAttachment, build_message, forward_draft, new_draft, reply_draft, with_lead,
 };
 use bmo_mail::writing::drafts::{PartSource, draft_of, member};
 use bmo_mail::writing::revision::DraftRevision;
 use bmo_mail::writing::submission::outgoing;
+use mail_parser::{MessageParser, MimeHeaders};
 
 use crate::support::{self, scratch};
 
@@ -162,6 +163,14 @@ fn file(content: &[u8]) -> ResolvedAttachment {
   }
 }
 
+fn picture(cid: &str, content: &[u8]) -> Picture {
+  Picture {
+    cid: cid.to_owned(),
+    kind: "image/png".to_owned(),
+    content: content.to_vec(),
+  }
+}
+
 #[test]
 fn a_revision_names_the_part_that_changed_and_only_it() {
   let draft = unsigned();
@@ -177,6 +186,7 @@ fn a_revision_names_the_part_that_changed_and_only_it() {
   assert_eq!(changed(|now| now.bcc = std::mem::take(&mut now.to), b"one"), ["recipients"]);
   assert_eq!(changed(|now| now.subject.push('!'), b"one"), ["subject"]);
   assert_eq!(changed(|now| now.html.push('!'), b"one"), ["body"]);
+  assert_eq!(changed(|now| now.pictures.push(picture("one", b"bytes")), b"one"), ["body"]);
   assert_eq!(changed(|_| {}, b"two"), ["attachments"]);
   assert_eq!(read.to_string().parse::<DraftRevision>().expect("a written revision reads"), read);
 }
@@ -194,7 +204,7 @@ fn signed_reply(name: &str, quoted: &str) -> String {
     ..settings()
   };
 
-  reply_draft(&original, "tester@example.com", false, &signed, &wording).html
+  reply_draft(&Quoted::of(original, &[], 0), "tester@example.com", false, &signed, &wording).html
 }
 
 #[test]
@@ -217,4 +227,85 @@ fn a_place_in_the_original_is_never_taken_for_the_drafts_own() {
 
   assert!(below.contains("The question"), "{below}");
   assert_eq!(with_lead(below, "An answer"), None, "the reply's own place is gone");
+}
+
+/// The bytes of a picture and of another, in base64.
+const PICTURE: &str = "cGljdHVyZSBieXRlcw==";
+const OTHER: &str = "b3RoZXIgYnl0ZXM=";
+
+fn shown(kind: &str, content: &str) -> String {
+  format!("<img src=\"data:{kind};base64,{content}\">")
+}
+
+/// The HTML body of a draft written as `html` and the pictures it goes out with, read from the message built.
+fn built(html: &str) -> (String, Vec<Vec<u8>>) {
+  let mut draft = new_draft("tester@example.com", &settings());
+
+  draft.html = html.to_owned();
+
+  let raw = build_message(&draft, &[], Purpose::Send, None, 0).expect("the message is built");
+  let read = MessageParser::default().parse(&raw).expect("the message reads");
+  let pictures = read
+    .parts
+    .iter()
+    .filter(|part| part.content_type().is_some_and(|kind| kind.ctype() == "image"))
+    .map(|part| part.contents().to_vec())
+    .collect();
+
+  (read.body_html(0).expect("an HTML body").into_owned(), pictures)
+}
+
+#[test]
+fn a_picture_shown_many_times_goes_out_once() {
+  let many = shown("image/png", PICTURE).repeat(50) + &shown("image/png", OTHER);
+
+  // A parser that refuses markup it cannot be sure of refuses the second.
+  for html in [format!("<select><xmp></xmp></select>{many}"), many.clone()] {
+    let (body, pictures) = built(&html);
+
+    assert_eq!(pictures, [b"picture bytes".to_vec(), b"other bytes".to_vec()]);
+    assert!(!body.contains("data:"), "{body}");
+    assert_eq!(body.matches("src=\"cid:").count(), 51, "{body}");
+  }
+}
+
+#[test]
+fn a_quote_leaves_out_only_the_pictures_past_its_limit_and_says_so_above_it() {
+  let english = [("BMO_MAIL_WORDING__LANGUAGE", "en".to_owned())];
+  let wording =
+    Wording::load(&support::settings(&scratch("drafts", "limit"), &english)).expect("the words load");
+  let held = [picture("first", b"1234"), picture("big", &[7; 100]), picture("last", b"567890")];
+  let quoted = || {
+    let mut original = read_back(b"");
+
+    original.html = Some(
+      "<img src=\"cid:first\"><img src=\"cid:big\"><img src=\"cid:big\"><img src=\"cid:last\">".to_owned(),
+    );
+
+    Quoted::of(original, &held, 10)
+  };
+  let notice = "<p>Pictures left out of the quoted message: 1 (0.1 MB). A quote carries at most 0.1 MB of \
+                pictures.</p>";
+
+  for (draft, quote) in [
+    (reply_draft(&quoted(), "tester@example.com", false, &settings(), &wording), "<p>On "),
+    (forward_draft(&quoted(), "tester@example.com", &settings(), &wording), "<div>-----"),
+  ] {
+    let carried: Vec<&[u8]> = draft.pictures.iter().map(|one| one.content.as_slice()).collect();
+
+    assert_eq!(carried, [b"1234".as_slice(), b"567890"], "a small picture after the big one still goes");
+    assert!(
+      draft.html.contains(&format!("<div data-lead><p></p></div>{notice}{quote}")),
+      "{}",
+      draft.html
+    );
+  }
+
+  let whole = Quoted::of(read_back(b""), &held, 10);
+
+  assert!(
+    !reply_draft(&whole, "tester@example.com", false, &settings(), &wording)
+      .html
+      .contains("left out")
+  );
 }

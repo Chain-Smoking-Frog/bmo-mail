@@ -37,6 +37,12 @@ pub struct Forward {
   pub cc: String,
 }
 
+/// The line above a quote that had no room for some of its pictures.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Quote {
+  pub pictures_left_out: String,
+}
+
 /// A read receipt sent.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Receipt {
@@ -51,6 +57,8 @@ struct Words {
   date: String,
   reply: Reply,
   forward: Forward,
+  /// None in a deployment's file written before these words were: the shipped ones stand for them.
+  quote: Option<Quote>,
   receipt: Receipt,
 }
 
@@ -59,6 +67,7 @@ struct Words {
 pub struct Wording {
   pub reply: Reply,
   pub forward: Forward,
+  pub quote: Quote,
   pub receipt: Receipt,
   locale: Locale,
   date: String,
@@ -91,19 +100,17 @@ impl Wording {
       Err(why) => return Err(WordingError::Read(source, why.to_string())),
     };
 
-    Self::read(&text, &source, &settings.wording.time_zone)
-  }
-
-  fn read(text: &str, source: &str, time_zone: &str) -> Result<Self, WordingError> {
-    let words: Words =
-      toml::from_str(text).map_err(|why| WordingError::Read(source.to_owned(), why.to_string()))?;
+    let words: Words = toml::from_str(&text).map_err(|why| WordingError::Read(source, why.to_string()))?;
+    let quote = words.quote.unwrap_or_else(|| shipped_quote(language));
     let locale =
       Locale::try_from(words.locale.as_str()).map_err(|_| WordingError::Locale(words.locale.clone()))?;
-    let time_zone = time_zone.parse::<Tz>().map_err(|_| WordingError::TimeZone(time_zone.to_owned()))?;
+    let time_zone = &settings.wording.time_zone;
+    let time_zone = time_zone.parse::<Tz>().map_err(|_| WordingError::TimeZone(time_zone.clone()))?;
 
     Ok(Self {
       reply: words.reply,
       forward: words.forward,
+      quote,
       receipt: words.receipt,
       locale,
       date: words.date,
@@ -126,6 +133,13 @@ fn shipped(language: &str) -> &'static str {
   words(language)
     .or_else(|| words(DEFAULT_LANGUAGE))
     .expect("the default language's words are shipped")
+}
+
+/// The words over a quote shipped in a language, else in the default language.
+fn shipped_quote(language: &str) -> Quote {
+  let words: Words = toml::from_str(shipped(language)).expect("the shipped words read");
+
+  words.quote.expect("the shipped words hold every word")
 }
 
 /// A value with each `{name}` it holds replaced by the value given for it.

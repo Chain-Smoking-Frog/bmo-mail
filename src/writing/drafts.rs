@@ -16,14 +16,15 @@ use crate::imap::search::Search;
 use crate::imap::session::MailSession;
 use crate::imap::{append_landing, expunge, flag_name, store_flags, uid_fetch, uid_search};
 use crate::mail::{
-  AttachmentRef, Draft, DraftKind, FolderRole, MailAddress, MailMessage, MailRef, OpenedPart,
+  AttachmentRef, Draft, DraftKind, FolderRole, MailAddress, MailMessage, MailRef, OpenedPart, Picture,
 };
 use crate::members::{bare_id, mailbox};
 use crate::wire;
 use crate::writing::compose::{
-  DRAFT_KIND_HEADER, DRAFT_ORIGINAL_HEADER, Purpose, ResolvedAttachment, build_message, data_images,
-  escape_html, new_message_id, sender_of,
+  DRAFT_KIND_HEADER, DRAFT_ORIGINAL_HEADER, Purpose, ResolvedAttachment, build_message, escape_html,
+  new_message_id, sender_of,
 };
+use crate::writing::pictures::{carry, picture_named};
 use crate::writing::staging::read_staged;
 
 /// What a draft's attachments that are parts of a message are read from: the mailbox the message stands in.
@@ -225,14 +226,21 @@ pub fn draft_of(source: &[u8], message: &MailMessage, at: &MailRef) -> Option<Dr
     .body_html(0)
     .map(|html| html.into_owned())
     .unwrap_or_else(|| escape_html(parsed.body_text(0).as_deref().unwrap_or("")).replace('\n', "<br>"));
-  let html = data_images(&html, |cid| {
-    parsed.parts.iter().find_map(|part| {
-      let named = part.content_id()?.trim_start_matches('<').trim_end_matches('>');
+  let held: Vec<Picture> = parsed
+    .parts
+    .iter()
+    .filter_map(|part| {
+      let cid = part.content_id()?.trim_start_matches('<').trim_end_matches('>').to_owned();
       let kind = part.content_type().filter(|kind| kind.ctype().eq_ignore_ascii_case("image"))?;
-      let kind = format!("image/{}", kind.subtype()?).to_lowercase();
-      (named == cid && !part.contents().is_empty()).then(|| (kind, part.contents().to_vec()))
+
+      Some(Picture {
+        cid,
+        kind: format!("image/{}", kind.subtype()?).to_lowercase(),
+        content: Some(part.contents().to_vec()).filter(|content| !content.is_empty())?,
+      })
     })
-  });
+    .collect();
+  let carried = carry(&html, |cid| picture_named(&held, cid), None);
   let ids = |value: &mail_parser::HeaderValue<'_>| -> Vec<String> {
     value
       .as_text_list()
@@ -250,7 +258,8 @@ pub fn draft_of(source: &[u8], message: &MailMessage, at: &MailRef) -> Option<Dr
     cc: recipients(parsed.cc()),
     bcc: recipients(parsed.bcc()),
     subject: parsed.subject().unwrap_or("").to_owned(),
-    html,
+    html: carried.html,
+    pictures: carried.pictures,
     attachments: message
       .attachments
       .iter()

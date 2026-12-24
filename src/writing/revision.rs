@@ -15,7 +15,7 @@ const PARTS: [&str; 4] = ["recipients", "subject", "body", "attachments"];
 /// How many bytes of each part's SHA-256 a revision keeps.
 const KEPT: usize = 8;
 
-/// The digests of a draft's recipients, subject, body and attachments, written as hex joined by `.`.
+/// The digests of a draft's recipients, subject, body with its pictures, and attachments, written as hex joined by `.`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DraftRevision([[u8; KEPT]; PARTS.len()]);
 
@@ -69,6 +69,16 @@ impl DraftRevision {
       recipients.people(list);
     }
 
+    let mut body = Digest::new();
+
+    body.value(draft.html.as_bytes());
+    body.count(draft.pictures.len());
+
+    for picture in &draft.pictures {
+      body.value(picture.kind.as_bytes());
+      body.value(&picture.content);
+    }
+
     let mut files = Digest::new();
 
     files.count(attachments.len());
@@ -79,7 +89,7 @@ impl DraftRevision {
       files.value(&file.content);
     }
 
-    Self([recipients.finish(), digest_of(&draft.subject), digest_of(&draft.html), files.finish()])
+    Self([recipients.finish(), digest_of(&draft.subject), body.finish(), files.finish()])
   }
 
   /// The names of the parts that differ between the two.

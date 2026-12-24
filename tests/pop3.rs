@@ -66,6 +66,14 @@ const PICTURED: &str = "Received: from relay.example.com by mx.example.com; Fri,
                         Content-Disposition: inline\r\nContent-Transfer-Encoding: base64\r\n\r\n\
                         cGljdHVyZSBieXRlcw==\r\n--cut--\r\n";
 
+/// A message whose HTML shows one picture `shown` times, by a content id written in another case than the part's.
+fn showing_often(shown: usize) -> String {
+  PICTURED.replace("<chart@example.com>", "<Chart@Example.com>").replace(
+    "<img src=\"cid:chart@example.com\">",
+    &"<img src=\"cid:chart@example.com\">".repeat(shown),
+  )
+}
+
 const FRESH: &str = "Received: from relay.example.com by mx.example.com; Thu, 29 Oct 2026 10:00:00 +0900\r\n\
                      From: Someone <someone@example.com>\r\nTo: box@example.com\r\nSubject: Fresh\r\n\
                      Message-ID: <fresh@example.com>\r\nDate: Thu, 29 Oct 2026 09:59:00 +0900\r\n\r\nnew\r\n";
@@ -1038,8 +1046,13 @@ async fn a_reply_is_sent_with_the_pictures_its_quote_shows_and_only_as_it_was_re
   write(lead("An answer")).await;
   assert_eq!(read().await.1, answered, "a reply saved as it stood is still what was read");
 
-  for (held, other) in [("The chart", "The table"), (PICTURE, "b3RoZXIgYnl0ZXM=")] {
-    assert!(body.contains(held), "{body}");
+  let named = body
+    .split("src=\"")
+    .nth(1)
+    .and_then(|rest| rest.split('"').next())
+    .expect("the quote shows a picture");
+
+  for (held, other) in [("The chart", "The table"), (named, "data:image/png;base64,b3RoZXIgYnl0ZXM=")] {
     write(whole(body.replace(held, other))).await;
     assert_eq!(
       answered.changed(&read().await.1),
@@ -1048,7 +1061,8 @@ async fn a_reply_is_sent_with_the_pictures_its_quote_shows_and_only_as_it_was_re
     );
   }
 
-  write(whole(body)).await;
+  // Every other picture gone from the draft, the one it was read with is written back with its bytes.
+  write(whole(body.replace(named, &format!("data:image/png;base64,{PICTURE}")))).await;
   client
     .create_send(
       "box",
@@ -1075,6 +1089,77 @@ async fn a_reply_is_sent_with_the_pictures_its_quote_shows_and_only_as_it_was_re
   assert_eq!(shown.len(), 2, "{html}");
   assert_eq!(held(shown[0]).expect("the picture's part").contents(), b"picture bytes");
   assert_eq!(shown[1], "lost@example.com", "a picture the original never held is left as it stood");
+}
+
+#[tokio::test]
+async fn a_reply_carries_a_picture_its_quote_shows_many_times_once() {
+  let often = showing_often(50);
+  let fixture = fixture("often", &[("u-often", &often)], false).await;
+  let client = &fixture.client;
+  let id = client
+    .messages("box", &MessageQuery::default())
+    .await
+    .expect("the inbox lists")
+    .items
+    .remove(0)
+    .id;
+  let reply = client
+    .create_draft(
+      "box",
+      &NewDraft {
+        reply_to: Some(id),
+        ..NewDraft::default()
+      },
+    )
+    .await
+    .expect("the reply is started");
+  let read = client.draft("box", &reply.id).await.expect("the reply reads");
+
+  assert!(!read.body.contains("data:"), "{}", read.body);
+  assert_eq!(read.body.matches("src=\"cid:").count(), 51, "{}", read.body);
+
+  // The body as it was read, written back, keeps the pictures it names.
+  client
+    .change_draft(
+      "box",
+      &reply.id,
+      &DraftPatch {
+        body: Some(read.body.clone()),
+        ..DraftPatch::default()
+      },
+    )
+    .await
+    .expect("the body is written back");
+
+  let again = client.draft("box", &reply.id).await.expect("the reply reads again");
+
+  assert_eq!((again.body, &again.revision), (read.body, &read.revision));
+
+  client
+    .create_send(
+      "box",
+      &NewSend {
+        draft_id: reply.id.clone(),
+        send_at: Some(chrono::Utc::now().timestamp_millis()),
+        revision: read.revision,
+      },
+    )
+    .await
+    .expect("the send is made");
+
+  let sent = reached("the reply goes out", || async {
+    fixture.submitted.lock().unwrap().messages.first().map(|(_, sent)| sent.clone())
+  })
+  .await;
+  let sent = MessageParser::default().parse(sent.as_bytes()).expect("the sent message reads");
+  let pictures: Vec<&[u8]> = sent
+    .parts
+    .iter()
+    .filter(|part| part.content_type().is_some_and(|kind| kind.ctype() == "image"))
+    .map(|part| part.contents())
+    .collect();
+
+  assert_eq!(pictures, [b"picture bytes"]);
 }
 
 #[tokio::test]
