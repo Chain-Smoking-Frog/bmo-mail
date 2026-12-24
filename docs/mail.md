@@ -691,6 +691,8 @@ submission server, with its drafts kept in the store.
     or the changed draft opened, asked about first where that throws writing away. Neither sends.
   - A composer holding writing not saved for that reason does not close.
   - A draft changed elsewhere is not moved to another account.
+  - The read-receipt switch is saved only where the person turned it here, and otherwise takes what each answer of the
+    draft holds, since a revision does not stand for it.
 - **A picture the draft lacks** is counted over the composer's foot, and Send asks whether to go without. Only a yes
   sends, naming those pictures; it holds for that send alone.
 - **Sending** saves what was written since the last save, and nothing where nothing was. The mail waits for a

@@ -73,7 +73,7 @@ import { countText } from "bmo-ui/app/domain/numbers";
 import { askQuestion } from "bmo-ui/app/domain/question";
 import { mailFailure, refusalCode } from "../domain/mail-refusals";
 import { mailApi } from "../domain/mail-api";
-import { changedParts, stillShown } from "../domain/mail-draft";
+import { changedParts, receiptWritten, stillAsked, stillShown } from "../domain/mail-draft";
 import { stillHeld, withPictureData, withPictureNames } from "../domain/mail-pictures";
 
 import type { Draft, DraftPatch, MailAccount, MailSend } from "../../shared/mail";
@@ -188,14 +188,15 @@ function revision(): string {
   return read;
 }
 
-// Takes on a write's answer, whatever was written meanwhile: its attachments, and of the pictures held before the
-// write those it still holds, which the next save names. `before` is the attachments the write was made on.
-function stands(answer: Draft, before: Draft["attachments"]): void {
+// Takes on a write's answer, whatever was written meanwhile: its attachments, its read-receipt switch, and of the
+// pictures held before the write those it still holds, which the next save names. `before` is what the write was made on.
+function stands(answer: Draft, before: Pick<Draft, "attachments" | "receiptRequested">): void {
   seen.value = answer;
   draft.value = {
     ...draft.value,
     pictures: stillHeld(draft.value.pictures, answer),
-    attachments: stillShown(draft.value.attachments, before, answer.attachments),
+    attachments: stillShown(draft.value.attachments, before.attachments, answer.attachments),
+    receiptRequested: stillAsked(draft.value.receiptRequested, before.receiptRequested, answer.receiptRequested),
     changedAt: answer.changedAt,
   };
 }
@@ -205,11 +206,16 @@ function stands(answer: Draft, before: Draft["attachments"]): void {
 async function saveWritten(): Promise<void> {
   if (!written()) return;
 
+  const { attachments, receiptRequested } = draft.value;
   const sent = patchOf(draft.value);
-  const saved = await api.value.saveDraft(draft.value.id, revision(), { ...sent, body: withPictureNames(draft.value.body, draft.value.pictures) });
+  const saved = await api.value.saveDraft(draft.value.id, revision(), {
+    ...sent,
+    body: withPictureNames(draft.value.body, draft.value.pictures),
+    receiptRequested: receiptWritten(receiptRequested, seen.value!.receiptRequested),
+  });
 
-  savedText = JSON.stringify({ ...sent, attachments: saved.attachments });
-  stands(saved, sent.attachments ?? []);
+  savedText = JSON.stringify({ ...sent, attachments: saved.attachments, receiptRequested: saved.receiptRequested });
+  stands(saved, { attachments, receiptRequested });
 }
 
 // Runs work that names the revision last seen, inside the queue of writes. Refused because the draft changed, the
@@ -232,11 +238,16 @@ async function held<T>(work: () => Promise<T>): Promise<T> {
         throw error;
       }
 
-      const before = seen.value.attachments;
+      const before = seen.value;
 
       seen.value = now;
       savedText = null;
-      draft.value = { ...draft.value, pictures: now.pictures, attachments: stillShown(draft.value.attachments, before, now.attachments) };
+      draft.value = {
+        ...draft.value,
+        pictures: now.pictures,
+        attachments: stillShown(draft.value.attachments, before.attachments, now.attachments),
+        receiptRequested: stillAsked(draft.value.receiptRequested, before.receiptRequested, now.receiptRequested),
+      };
     }
   }
 }
@@ -360,12 +371,14 @@ async function keepWritten(): Promise<void> {
   await write(async () => {
     const now = changed.value;
 
-    if (now === null) return;
+    if (now === null || seen.value === null) return;
+
+    const receiptRequested = stillAsked(draft.value.receiptRequested, seen.value.receiptRequested, now.receiptRequested);
 
     seen.value = now;
     changed.value = null;
     savedText = null;
-    draft.value = { ...draft.value, pictures: now.pictures, attachments: now.attachments };
+    draft.value = { ...draft.value, pictures: now.pictures, attachments: now.attachments, receiptRequested };
     await saveSaying();
   });
 }
@@ -406,10 +419,10 @@ async function attach(files: File[]): Promise<void> {
         await held(async () => {
           await saveWritten();
 
-          const before = seen.value?.attachments ?? [];
+          const before = seen.value!;
           const answer = await api.value.attach(draft.value.id, revision(), file);
 
-          savedText = JSON.stringify({ ...JSON.parse(savedText ?? "{}"), attachments: answer.attachments });
+          savedText = JSON.stringify({ ...JSON.parse(savedText ?? "{}"), attachments: answer.attachments, receiptRequested: answer.receiptRequested });
           stands(answer, before);
         });
       }
@@ -462,7 +475,8 @@ async function switchFrom(address: string): Promise<void> {
       }
 
       const sender = mailApi(target.name);
-      const sent = { ...patchOf(draft.value), attachments: [] };
+      const shown = draft.value.receiptRequested;
+      const sent = { ...patchOf(draft.value), attachments: [], receiptRequested: stillAsked(shown, seen.value.receiptRequested, now.receiptRequested) };
       const left = now.attachments.length > 0;
       const started = await sender.startDraft("new");
       const moved = await sender.saveDraft(started.id, started.revision!, sent);
@@ -471,7 +485,13 @@ async function switchFrom(address: string): Promise<void> {
       savedText = JSON.stringify(sent);
       seen.value = moved;
       // The body moved with its pictures' bytes, which the editor keeps.
-      draft.value = { ...moved, ...patchOf(draft.value), attachments: [], pictures: [] } as Draft;
+      draft.value = {
+        ...moved,
+        ...patchOf(draft.value),
+        attachments: [],
+        pictures: [],
+        receiptRequested: stillAsked(draft.value.receiptRequested, shown, moved.receiptRequested),
+      } as Draft;
       failure.value = left ? t("mail.message.attachments_left") : "";
     });
   } catch (error) {

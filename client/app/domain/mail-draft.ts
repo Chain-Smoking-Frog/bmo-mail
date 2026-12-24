@@ -1,7 +1,7 @@
 import type { Draft } from "../../shared/mail";
 
 // Two answers of the service about one draft, held against each other (docs/mail.md, 「Writing」): what another client
-// changed between them, and which of the later one's attachments the composer still shows.
+// changed between them, and what of the later one the composer takes on.
 
 export type DraftPart = "recipients" | "subject" | "body" | "attachments";
 
@@ -23,4 +23,15 @@ export function changedParts(seen: Draft, now: Draft): DraftPart[] {
 // past those places was added since.
 export function stillShown(shown: Attachments, before: Attachments, now: Attachments): Attachments {
   return now.filter((_, at) => before[at] === undefined || shown.some((one) => one.partId === before[at]!.partId));
+}
+
+// The read-receipt switch as a save writes it: nothing where it stands as last read, since a revision does not stand
+// for it and a save would undo unseen what another client set.
+export function receiptWritten(shown: boolean, seen: boolean): boolean | undefined {
+  return shown === seen ? undefined : shown;
+}
+
+// The switch after a later answer: the answer's, unless the person turned it since it showed `before`.
+export function stillAsked(shown: boolean, before: boolean, now: boolean): boolean {
+  return shown === before ? now : shown;
 }
