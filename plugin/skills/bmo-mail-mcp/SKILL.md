@@ -53,7 +53,9 @@ under its new `id`: an id names a message in one folder only.
    own. A reply's or a forward's body already holds the quoted original under the signature: write the new text
    alone rather than `body`, as `lead` where it is formatted (HTML) or as `leadText` where it is to read as it was
    written, and the rest stays as it is. A second one replaces the first. A `body` written whole keeps the pictures
-   whose `cid:` addresses it keeps as `mail_draft_read` answered them.
+   whose `cid:` addresses it keeps as `mail_draft_read` answered them. Where `missingPictures` in the answer holds a
+   name it did not hold before, that picture would go out broken: write it into the `body` again as a base64 `data:`
+   address in its `src`, or take it out, before the draft is sent. A name there from the start is the quote's own.
 3. `mail_draft_read` with `accountName` and `draftId` answers the finished draft with its `pictures` and
    its `revision`. Show the person the recipients, the subject, the attachments, what the body says and each picture
    with its size: every one listed goes out, also one the body hides. Where a line above the quote says pictures were

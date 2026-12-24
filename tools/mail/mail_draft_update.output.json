@@ -58,6 +58,14 @@
       },
       "default": []
     },
+    "missingPictures": {
+      "description": "The names the body shows a picture by, as `cid:<name>`, that no picture of the draft has, each once: each\ngoes out as a broken picture. A quote may name one its original never held or one past the quote's limit.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
     "attachments": {
       "type": "array",
       "items": {

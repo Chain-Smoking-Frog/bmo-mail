@@ -767,6 +767,10 @@ pub struct Draft {
   /// Every picture that goes out in the body, each once.
   #[serde(default)]
   pub pictures: Vec<DraftPicture>,
+  /// The names the body shows a picture by, as `cid:<name>`, that no picture of the draft has, each once: each
+  /// goes out as a broken picture. A quote may name one its original never held or one past the quote's limit.
+  #[serde(default)]
+  pub missing_pictures: Vec<String>,
   pub attachments: Vec<DraftAttachment>,
   pub receipt_requested: bool,
   pub in_reply_to: Option<String>,

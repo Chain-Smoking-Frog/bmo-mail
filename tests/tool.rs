@@ -305,6 +305,10 @@ fn rewritten(named: &str, path: &str, patch: &Value) -> Response {
   saved["bcc"] = given(patch, "bcc", json!([]));
   saved["receiptRequested"] = given(patch, "receiptRequested", json!(false));
 
+  if patch["body"].as_str().is_some_and(|body| body.contains("cid:lost@example.com")) {
+    saved["missingPictures"] = json!(["lost@example.com"]);
+  }
+
   axum::Json(saved).into_response()
 }
 
@@ -1193,6 +1197,28 @@ async fn a_change_of_a_message_carries_only_what_the_call_named() {
   assert_eq!(moved["isError"], json!(false), "{moved}");
   assert_eq!(moved["structuredContent"], Value::Null, "the route answered nothing of its own");
   assert!(lines(&moved).contains("list the folder again"), "{}", lines(&moved));
+}
+
+#[tokio::test]
+async fn a_change_says_which_pictures_its_body_names_and_the_draft_lacks() {
+  let (_, root) = stand_ins("missing", Turn::Own).await;
+  let written = |body: &'static str| {
+    let call = call(
+      &root,
+      "mail_draft_update",
+      "u60",
+      json!({ "accountName": "box", "draftId": "d1", "body": body }),
+    );
+
+    async move { answer(&call, morning()).await }
+  };
+  let whole = written("<p>written by the call</p>").await;
+  let lacking = written("<img src=\"cid:lost@example.com\">").await;
+  let said = lines(&lacking);
+
+  assert!(!lines(&whole).contains("missing pictures"), "{}", lines(&whole));
+  assert_eq!(lacking["structuredContent"]["missingPictures"], json!(["lost@example.com"]));
+  assert!(said.contains("missing pictures: \"lost@example.com\""), "{said}");
 }
 
 #[tokio::test]

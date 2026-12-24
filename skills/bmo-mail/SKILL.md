@@ -45,7 +45,9 @@ message's `at`. The small lists page by `position`: ask again with `after` set t
    A reply's or a forward's new text goes in `lead` where it is formatted (HTML), or in `leadText` where it is to
    read as it was written, rather than in `body`: the signature and the quoted original stay as they are. A draft
    refused `no-lead-place` takes its whole `body` instead. A whole `body` keeps the pictures whose `cid:` addresses
-   it keeps, as `bmo/mail_draft_read` with `html` true shows them.
+   it keeps, as `bmo/mail_draft_read` with `html` true shows them. Where `missingPictures` in the answer holds a name
+   it did not hold before, that picture would go out broken: write it into the `body` again as a base64 `data:`
+   address in its `src`, or take it out, before the draft is sent. A name there from the start is the quote's own.
    `bmo/mail_draft_attach` puts a file on it from a `path` on the machine this call runs on, where the session's
    own files stand: the bytes go into the draft and never into an answer, and a file on the person's own PC is
    out of reach. That entry reads this machine only for a person the account service answers holds `editor` on

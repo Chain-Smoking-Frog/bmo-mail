@@ -308,6 +308,7 @@ function answer(state: StandIn, method: string, path: string, query: URLSearchPa
       subject: "",
       body: "",
       pictures: [],
+      missingPictures: [],
       attachments: [],
       receiptRequested: false,
       references: [],

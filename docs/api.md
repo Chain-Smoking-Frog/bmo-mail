@@ -406,18 +406,23 @@ labels; one more is refused 422 `too-many-labels`.
   service's own words, says how many are left out, their size and the limit, so the person, the harness and the
   recipient all read it.
 - **A draft** is `id`, `accountName`, `kind` (`new`, `reply` or `forward`), `from` (the account's mailbox where it
-  was started, null where a saved draft names no sender), `to`, `cc` and `bcc` (lists of mailboxes), `subject`, `body` (the HTML it is written in), `pictures`, `attachments`,
+  was started, null where a saved draft names no sender), `to`, `cc` and `bcc` (lists of mailboxes), `subject`, `body` (the HTML it is written in), `pictures`, `missingPictures`, `attachments`,
   `receiptRequested` (a read receipt is asked), `inReplyTo`, `references`, `originalId` (the message ID of the
   message it answers or carries, or null), `changedAt` and `revision`.
 - **A draft's `body` names its pictures by `cid:` and holds none of their bytes,** so a picture shown many times
   is carried once. A `body` written back with those addresses keeps the pictures; one whose address is gone from it
   leaves the draft. A picture may also be written into `body` as a base64 `data:` address in an element's `src`, and
-  the draft saved names it by `cid:` as the others.
+  the draft saved names it by `cid:` as the others. A name the draft holds no picture for is saved as it stands and
+  listed in `missingPictures`.
 - **`pictures`** lists every picture that goes out in the body, whether the body shows it or hides it: `contentId`
   (what follows `cid:`), `name`, `mediaType`, `size` and `content`. `content` is null but where
   `GET .../drafts/{draftId}` is asked `pictureData=true`, which fills it with the bytes in base64. A picture the body
   spells out as a `data:` address outside a `src`, in a style or a comment, is listed with `contentId` and `content`
   null and a size as near as its text tells.
+- **`missingPictures`** lists the names the body shows a picture by, as `cid:` in an element's `src`, that the draft
+  holds no picture for, each once, without `cid:`; each goes out as a broken picture. Every answer of a draft fills
+  it. A quote may bring a name its original held no part for, or one past the quote's limit, so a name in it is no
+  refusal; one a written `body` added is put right by writing that picture as a `data:` address or taking it out of the body.
 - **A draft's revision** stands for its recipients, subject, body with its pictures, and attachments as a read of the draft
   answers them: only `GET .../drafts/{draftId}` fills it, and every other answer holds null. A send that
   names it goes only while those four are unchanged.
@@ -774,7 +779,7 @@ schemas, so adding one changes its own file, its manifest block and its schemas 
   the server's size, and a send already gone are answered.
 - **A draft goes only as the person read it.** `bmo/mail_send` requires the `revision`, so the order is: read
   the finished draft with `bmo/mail_draft_read` and show it to the person, with every picture that goes out and its
-  size, those the body hides included; once they say to send it, send with
+  size, those the body hides included, and what `missingPictures` names; once they say to send it, send with
   that read's `revision`; on `draft-changed` read it again, show what differs and ask them again, never reading
   and sending at once; soon after `sendAt`, check with `bmo/mail_send_read` and tell them where it failed, a
   send no longer kept (404) saying nothing of whether it went.

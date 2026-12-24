@@ -4072,6 +4072,14 @@
             "description": "Every picture that goes out in the body, each once.",
             "default": []
           },
+          "missingPictures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names the body shows a picture by, as `cid:<name>`, that no picture of the draft has, each once: each\ngoes out as a broken picture. A quote may name one its original never held or one past the quote's limit.",
+            "default": []
+          },
           "attachments": {
             "type": "array",
             "items": {
@@ -6405,7 +6413,7 @@
     },
     {
       "name": "mail_draft_update",
-      "description": "Change a draft: each field given replaces the draft's own, recipients as name and address, the body as HTML. In a reply or a forward give the new text alone rather than body: lead where it is formatted, as HTML, or leadText where it is to read as it was written. The signature and the quoted original stay as they are. A draft with no place for it is refused no-lead-place. A body written whole keeps the pictures whose cid: addresses it keeps as they were read. The draft is saved again under the same id.",
+      "description": "Change a draft: each field given replaces the draft's own, recipients as name and address, the body as HTML. In a reply or a forward give the new text alone rather than body: lead where it is formatted, as HTML, or leadText where it is to read as it was written. The signature and the quoted original stay as they are. A draft with no place for it is refused no-lead-place. A body written whole keeps the pictures whose cid: addresses it keeps as they were read; missingPictures in the answer lists the names the draft holds no picture for. Where one was not there before, write that picture into body again as a data: address or take it out before the draft is sent. The draft is saved again under the same id.",
       "input": {
         "description": "A draft's change: each field given replaces the draft's own.",
         "type": "object",

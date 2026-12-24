@@ -86,6 +86,11 @@ fn after_scheme<'a>(address: &'a str, scheme: &str) -> Option<&'a str> {
     .map(|_| &address[scheme.len()..])
 }
 
+/// The name a `cid:` address gives a picture, its angle brackets off.
+fn cid_named(address: &str) -> Option<&str> {
+  after_scheme(address, "cid:").map(|cid| cid.trim_start_matches('<').trim_end_matches('>'))
+}
+
 /// A `data:` address of a picture carried as base64: its type and its bytes.
 fn data_image(address: &str) -> Option<(String, Vec<u8>)> {
   let rest = after_scheme(address, "data:")?;
@@ -166,6 +171,31 @@ impl Carrying {
   }
 }
 
+/// The names a markup's elements show a picture by, as `cid:` in their `src`, each once in the order first shown.
+pub fn shown_names(html: &str) -> Vec<String> {
+  let mut met: HashSet<String> = HashSet::new();
+  let mut names = Vec::new();
+
+  rewrite_str(
+    html,
+    RewriteStrSettings::default()
+      .with_strict(false)
+      .append_element_content_handler(element!("[src]", |shown| {
+        if let Some(src) = shown.get_attribute("src")
+          && let Some(cid) = cid_named(&src)
+          && met.insert(cid.to_owned())
+        {
+          names.push(cid.to_owned());
+        }
+
+        Ok(())
+      })),
+  )
+  .expect("markup read under no limit and by a handler that changes nothing");
+
+  names
+}
+
 /// The markup with each picture an element's `src` shows named by `cid:`, and those pictures. One written as a
 /// `data:` address is read from it; one named by `cid:` already is asked of `find`, and left as it stands where
 /// nothing is found. Of different pictures no more than `limit` bytes together are carried: one past it is left
@@ -193,9 +223,7 @@ pub fn carry<'a>(
         };
         let name = if let Some((kind, content)) = data_image(&src) {
           carrying.meet(&kind, Cow::Owned(content))
-        } else if let Some(cid) = after_scheme(&src, "cid:") {
-          let cid = cid.trim_start_matches('<').trim_end_matches('>');
-
+        } else if let Some(cid) = cid_named(&src) {
           if carrying.met.contains(cid) {
             cid.to_owned()
           } else if let Some(name) = found.get(cid) {

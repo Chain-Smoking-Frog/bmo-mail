@@ -425,7 +425,9 @@ pub fn tools() -> Vec<MailTool> {
        HTML. In a reply or a forward give the new text alone rather than body: lead where it is formatted, as HTML, \
        or leadText where it is to read as it was written. The signature and the quoted original stay as they are. \
        A draft with no place for it is refused no-lead-place. A body written whole keeps the pictures whose cid: \
-       addresses it keeps as they were read. The draft is saved again under the same id.",
+       addresses it keeps as they were read; missingPictures in the answer lists the names the draft holds no picture \
+       for. Where one was not there before, write that picture into body again as a data: address or take it out \
+       before the draft is sent. The draft is saved again under the same id.",
       "PATCH /accounts/{accountName}/drafts/{draftId}",
       |client, asked: DraftUpdateInput| async move {
         let patch = DraftPatch {

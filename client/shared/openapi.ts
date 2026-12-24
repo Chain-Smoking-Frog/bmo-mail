@@ -828,6 +828,12 @@ export interface components {
              * @default []
              */
             pictures: components["schemas"]["DraftPicture"][];
+            /**
+             * @description The names the body shows a picture by, as `cid:<name>`, that no picture of the draft has, each once: each
+             *     goes out as a broken picture. A quote may name one its original never held or one past the quote's limit.
+             * @default []
+             */
+            missingPictures: string[];
             attachments: components["schemas"]["DraftAttachment"][];
             receiptRequested: boolean;
             inReplyTo?: string | null;

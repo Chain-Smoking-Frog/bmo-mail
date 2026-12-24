@@ -1207,6 +1207,58 @@ async fn a_reply_carries_a_picture_its_quote_shows_many_times_once() {
 }
 
 #[tokio::test]
+async fn every_answer_of_a_draft_names_the_pictures_its_body_shows_and_the_draft_does_not_hold() {
+  let fixture = fixture("missing", &[("u-pictured", PICTURED)], false).await;
+  let client = &fixture.client;
+  let id = client
+    .messages("box", &MessageQuery::default())
+    .await
+    .expect("the inbox lists")
+    .items
+    .remove(0)
+    .id;
+  let reply = client
+    .create_draft(
+      "box",
+      &NewDraft {
+        reply_to: Some(id),
+        ..NewDraft::default()
+      },
+    )
+    .await
+    .expect("the reply is started");
+  let other = client
+    .create_draft("box", &NewDraft::default())
+    .await
+    .expect("another draft is started");
+  let write = |id: String, body: String| async move {
+    let patch = DraftPatch {
+      body: Some(body),
+      ..DraftPatch::default()
+    };
+
+    client
+      .change_draft("box", &id, &patch)
+      .await
+      .expect("a body naming a picture the draft lacks is saved")
+  };
+  let gone = reply.pictures[0].content_id.clone().expect("the quote's picture has an id");
+  let both = [gone, "lost@example.com".to_owned()];
+
+  assert_eq!(reply.missing_pictures, both[1..], "a picture the original never held");
+  assert!(other.missing_pictures.is_empty());
+
+  let emptied = write(reply.id.clone(), "<p>No picture</p>".to_owned()).await;
+
+  assert!(emptied.pictures.is_empty() && emptied.missing_pictures.is_empty());
+
+  // The body as it was first read, shown twice over, names a picture that has left the draft.
+  assert_eq!(write(reply.id.clone(), reply.body.repeat(2)).await.missing_pictures, both);
+  assert_eq!(client.draft("box", &reply.id).await.expect("the reply reads").missing_pictures, both);
+  assert_eq!(write(other.id, reply.body).await.missing_pictures, both, "another draft's body");
+}
+
+#[tokio::test]
 async fn a_picture_a_forward_hides_is_listed_and_goes_out() {
   let hiding = PICTURED.replace(
     "<img src=\"cid:chart@example.com\">",
