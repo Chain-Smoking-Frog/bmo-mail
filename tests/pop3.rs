@@ -34,6 +34,7 @@ use mail_parser::{MessageParser, MimeHeaders};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Notify;
 
 use crate::relations::stand_in;
 use crate::support::{self, fields, scratch};
@@ -140,11 +141,19 @@ async fn answered<S: AsyncWrite + Unpin>(
   false
 }
 
-/// What the stand-in submission server took: each message's envelope recipients and its bytes; and whether it
-/// refuses every message once it has read it.
+/// A send held half way: told that the stand-in has read a message whole, and told to answer it.
+#[derive(Default)]
+struct Pause {
+  read: Notify,
+  go: Notify,
+}
+
+/// What the stand-in submission server took: each message's envelope recipients and its bytes; whether it
+/// refuses every message once it has read it; and the pause it makes before it answers one.
 #[derive(Default)]
 struct Submitted {
   refusing: bool,
+  pause: Option<Arc<Pause>>,
   messages: Vec<(Vec<String>, String)>,
 }
 
@@ -298,6 +307,13 @@ async fn serve_smtp(stream: TcpStream, submitted: Arc<Mutex<Submitted>>) {
         }
 
         data.push(byte[0]);
+      }
+
+      let pause = submitted.lock().unwrap().pause.clone();
+
+      if let Some(pause) = pause {
+        pause.read.notify_one();
+        pause.go.notified().await;
       }
 
       let mut submitted = submitted.lock().unwrap();
@@ -1204,6 +1220,95 @@ async fn a_draft_thrown_away_as_it_is_saved_stays_thrown_away() {
     assert!(saved.is_ok() || unknown(&saved), "{saved:?}");
     assert!(unknown(&client.draft("box", &id).await), "round {round}: the draft came back");
   }
+}
+
+/// A send of a draft held once the submission server has read its message, and the pause that holds it.
+async fn held_send(fixture: &Fixture, draft: &Draft) -> (Send, Arc<Pause>) {
+  let pause = Arc::new(Pause::default());
+
+  fixture.submitted.lock().unwrap().pause = Some(Arc::clone(&pause));
+
+  let send = fixture.client.create_send("box", &send_in(draft, 0)).await.expect("the send is made");
+
+  tokio::time::timeout(Duration::from_secs(20), pause.read.notified())
+    .await
+    .expect("the message is read in time");
+
+  (send, pause)
+}
+
+/// A change of a draft, asked for on its own.
+fn change_beside(
+  client: &MailClient,
+  draft: &Draft,
+  text: &str,
+) -> tokio::task::JoinHandle<Result<Draft, ClientFailure>> {
+  let (client, id, patch) = (client.clone(), draft.id.clone(), written(text, None));
+
+  tokio::spawn(async move {
+    tokio::time::timeout(Duration::from_secs(20), client.change_draft("box", &id, &patch))
+      .await
+      .expect("the change is answered in time")
+  })
+}
+
+#[tokio::test]
+async fn a_change_made_while_its_draft_goes_out_is_refused_and_holds_up_no_other_draft() {
+  let fixture = fixture("going", &[("u-hello", HELLO)], false).await;
+  let client = &fixture.client;
+  let reply = started_reply(client).await;
+  let other = client
+    .create_draft("box", &NewDraft::default())
+    .await
+    .expect("another draft is started");
+  let (send, pause) = held_send(&fixture, &reply).await;
+  let late = change_beside(client, &reply, "Late");
+
+  change_beside(client, &other, "Meanwhile")
+    .await
+    .expect("the change ends")
+    .expect("another draft is saved while the first goes out");
+
+  let answered_early = late.is_finished();
+
+  pause.go.notify_one();
+
+  let sent = ended(client, &send).await;
+  let late = late.await.expect("the change ends");
+
+  assert_eq!(sent.state, SendState::Sent, "{:?}", sent.failure);
+  assert!(unknown(&late), "a change taken as its draft goes out is lost with it: {late:?}");
+  assert!(!answered_early, "the change waits for the send");
+}
+
+#[tokio::test]
+async fn a_send_that_fails_and_a_change_cut_off_leave_the_draft_to_be_written() {
+  let fixture = fixture("let-go", &[("u-hello", HELLO)], false).await;
+  let client = &fixture.client;
+  let reply = started_reply(client).await;
+
+  fixture.submitted.lock().unwrap().refusing = true;
+
+  let (send, pause) = held_send(&fixture, &reply).await;
+  let cut = change_beside(client, &reply, "Cut off");
+  let waiting = change_beside(client, &reply, "Waited");
+
+  client.draft("box", &reply.id).await.expect("a draft going out still reads");
+  cut.abort();
+  pause.go.notify_one();
+
+  assert_eq!(ended(client, &send).await.state, SendState::Failed);
+
+  let waited = waiting
+    .await
+    .expect("the change ends")
+    .expect("the change is made on the draft that stays");
+
+  assert_eq!(waited.subject, "Waited");
+
+  let again = change_beside(client, &reply, "Again").await.expect("the change ends");
+
+  assert_eq!(again.expect("the draft is changed again").subject, "Again");
 }
 
 #[tokio::test]

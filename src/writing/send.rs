@@ -169,7 +169,12 @@ pub async fn queue_send(
         return;
       }
 
-      let sent = match mailbox.send_draft(&draft_id, &agreed).await {
+      let gone = {
+        let _turn = standing.draft_turns.take(account.id, &draft_id).await;
+
+        mailbox.send_draft(&draft_id, &agreed).await
+      };
+      let sent = match gone {
         Ok(recipients) => {
           let now = chrono::Utc::now().timestamp_millis();
 

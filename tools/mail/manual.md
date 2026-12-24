@@ -154,7 +154,7 @@ An answer with `isError: true` is a refusal and its text says why.
 | `<path> is <n> bytes, past what one call carries: ...` | (`mail_draft_attach`) The file is too large for a mail. Say so; do not retry. |
 | `a send is never sent at once through this tool: ...` | (`mail_send`) Leave `sendAt` out, or give a moment still to come. |
 | `the mail service answered 400 bad-request: ...` | An argument is not the route's shape; fix what the sentence names and call again. For `mail_update` it is a change naming none of the five fields: name at least one. For `mail_draft_update` it is two of `body`, `lead` and `leadText` given together: give one. |
-| `the mail service answered 404 not-found: ...` | The name or id names nothing, often an id from before a move. List again and take the new one. From `mail_send_read` it is a send no longer kept: see 「A draft goes only as the person read it」. |
+| `the mail service answered 404 not-found: ...` | The name or id names nothing, often an id from before a move. List again and take the new one. From `mail_send_read` it is a send no longer kept: see 「A draft goes only as the person read it」. From `mail_draft_update` or `mail_draft_attach` it may be a draft that was going out as the call was made: the change is not in the mail that went, so tell the person. |
 | `the mail service answered 403 forbidden: ...` | The person may not do this. Do not retry; tell them who may (`Only ... may do this.`) and the step to take (`Next: ...`). |
 | `the mail service answered 409 conflict: ...` | (`mail_send_cancel`) The send has already gone and cannot be taken back. Say so. |
 | `the mail service answered 413 too-large: ...` | The file would take the message past the size the submission server takes. Attach a smaller one. |

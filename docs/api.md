@@ -472,6 +472,9 @@ labels; one more is refused 422 `too-many-labels`.
   folder read where the account has one, the draft is deleted and the recipients become known addresses. A
   sent or cancelled send is kept for a minute after it ended and a failed one for an hour, then answered 404;
   a service that stops while a send waits leaves its draft in drafts.
+- **A draft going out is written by nothing else.** A change, an attachment or a removal asked for from the moment its
+  send goes waits until the send has ended: a draft that went is answered 404 `not-found`, and one whose send failed
+  is written as it stands.
 - **A POP3 account writes as any account does,** through every route here, over its submission server. Its
   drafts are kept in the store and stand in its drafts folder, and a message sent leaves no copy anywhere
   (`docs/mail.md`, 「A POP3 account」).
