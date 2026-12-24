@@ -37,6 +37,7 @@ use crate::routes::downloads::Disposition;
 use crate::rules::{RulesRun, message_facts, plan_rules, rule_context};
 use crate::wire::{AccountKind, FieldKind, KindServers, MessageQuery, Protocol, SignIn};
 use crate::wording::Wording;
+use crate::writing::agreed::Agreed;
 use crate::writing::compose::{Purpose, build_message, new_message_id, sender_of};
 use crate::writing::drafts::{PartSource, draft_of, resolve_attachments};
 use crate::writing::pictures::{picture_of, shown_parts};
@@ -545,15 +546,11 @@ impl Pop3SmtpMailbox {
   }
 
   /// Sends a draft over submission, forgets it, and marks the message it answered or carried. No copy is kept.
-  async fn send(
-    &self,
-    draft_id: &str,
-    expected: Option<&DraftRevision>,
-  ) -> Result<Vec<MailAddress>, MailFault> {
+  async fn send(&self, draft_id: &str, agreed: &Agreed) -> Result<Vec<MailAddress>, MailFault> {
     let draft = self.draft_named(draft_id).await?;
     let at = draft.saved.clone().ok_or_else(|| MailFault::server("the draft stands nowhere"))?;
     let limit = self.limit.of(&self.smtp).await;
-    let going = outgoing(self, &self.staging, limit, &draft, expected).await?;
+    let going = outgoing(self, &self.staging, limit, &draft, agreed).await?;
 
     submit(&self.smtp, &self.maildrop.login, &going.sender, &going.envelope(), &going.raw).await?;
     forget_draft(self.pool(), self.key(), at.uid).await?;
@@ -747,12 +744,8 @@ impl Mailbox for Pop3SmtpMailbox {
     })
   }
 
-  fn send_draft<'a>(
-    &'a self,
-    draft_id: &'a str,
-    expected: Option<&'a DraftRevision>,
-  ) -> Pending<'a, Vec<MailAddress>> {
-    Box::pin(self.send(draft_id, expected))
+  fn send_draft<'a>(&'a self, draft_id: &'a str, agreed: &'a Agreed) -> Pending<'a, Vec<MailAddress>> {
+    Box::pin(self.send(draft_id, agreed))
   }
 
   fn send_receipt<'a>(&'a self, at: &'a MailRef, wording: &'a Wording) -> Pending<'a, ()> {

@@ -386,10 +386,10 @@ labels; one more is refused 422 `too-many-labels`.
 | `GET /accounts/{accountName}/addresses` | query `q?`, `after?`, `limit?` | a page of the addresses written to or heard from, most used first |
 | `POST /accounts/{accountName}/drafts` | `replyTo?`, `replyAll?`, `forward?` | 201, the draft, saved in the drafts folder |
 | `GET /accounts/{accountName}/drafts/{draftId}` | query `pictureData?` | the draft |
-| `PATCH /accounts/{accountName}/drafts/{draftId}` | any of `to`, `cc`, `bcc`, `subject`, `body` or `lead` or `leadText`, `attachments`, `receiptRequested` | the draft, saved again |
+| `PATCH /accounts/{accountName}/drafts/{draftId}` | any of `to`, `cc`, `bcc`, `subject`, `body` or `lead` or `leadText`, `attachments`, `receiptRequested`; `revision?` | the draft, saved again |
 | `DELETE /accounts/{accountName}/drafts/{draftId}` | | 204 |
-| `POST /accounts/{accountName}/drafts/{draftId}/attachments` | `name`, `mediaType`, `content` (the bytes in base64) | 201, the draft with the file attached, saved again |
-| `POST /accounts/{accountName}/sends` | `draftId`, `sendAt?`, `revision?` | 201, the send |
+| `POST /accounts/{accountName}/drafts/{draftId}/attachments` | `name`, `mediaType`, `content` (the bytes in base64), `revision?` | 201, the draft with the file attached, saved again |
+| `POST /accounts/{accountName}/sends` | `draftId`, `sendAt?`, `revision?`, `acceptMissingPictures?` | 201, the send |
 | `GET /accounts/{accountName}/sends/{sendId}` | | the send |
 | `DELETE /accounts/{accountName}/sends/{sendId}` | | 204: the send is taken back and its draft stays |
 | `POST /accounts/{accountName}/receipts` | `messageId` | 201, `messageId` and `sent` |
@@ -420,12 +420,16 @@ labels; one more is refused 422 `too-many-labels`.
   spells out as a `data:` address outside a `src`, in a style or a comment, is listed with `contentId` and `content`
   null and a size as near as its text tells.
 - **`missingPictures`** lists the names the body shows a picture by, as `cid:` in an element's `src`, that the draft
-  holds no picture for, each once, without `cid:`; each goes out as a broken picture. Every answer of a draft fills
-  it. A quote may bring a name its original held no part for, or one past the quote's limit, so a name in it is no
-  refusal; one a written `body` added is put right by writing that picture as a `data:` address or taking it out of the body.
+  holds no picture for, each once, without `cid:`; each would go out as a broken picture. Every answer of a draft fills
+  it. A quote may bring a name its original held no part for, or one past the quote's limit, so a draft with such a
+  name is saved, and a send of it is refused unless the send accepts the name. One a written `body` added is put right
+  by writing that picture as a `data:` address or taking it out of the body.
 - **A draft's revision** stands for its recipients, subject, body with its pictures, and attachments as a read of the draft
-  answers them: only `GET .../drafts/{draftId}` fills it, and every other answer holds null. A send that
-  names it goes only while those four are unchanged.
+  answers them: `GET .../drafts/{draftId}` fills it, and a change or an attachment that names one answers the saved
+  draft's own; every other answer holds null. A send that names it goes only while those four are unchanged.
+- **A change or an attachment that names a `revision`** is made only while the draft is still that: a draft that
+  changed is refused 422 `draft-changed`, as a send is, and nothing of it is changed. One that names none is made on
+  the draft as it stands.
 - **A draft's attachment** is `partId` (its part in the saved draft), `name`, `mediaType` and `size`. A change
   of `attachments` names the ones to keep by `partId`; a file is added by the attachments route. A file that
   would take the message past the size the submission server takes is refused 413 `too-large`.
@@ -446,8 +450,9 @@ labels; one more is refused 422 `too-many-labels`.
 - **A change of a draft** saves it anew under the same id: the new copy is written first and the one it
   replaces deleted after, or on a POP3 account replaced in one write, so a save that fails midway never loses
   the older copy.
-- **A send** is `id`, `accountName`, `draftId`, `state` (`waiting`, `sent`, `cancelled` or `failed`), `sendAt`
-  and `failure` (the English sentence of why it failed, or null). `sendAt` null sends after the account's undo
+- **A send** is `id`, `accountName`, `draftId`, `state` (`waiting`, `sent`, `cancelled` or `failed`), `sendAt`,
+  `failure` (the English sentence of why it failed, or null) and `failureCode` (the code of the refusal it failed on,
+  `upstream-failed` where the mail server failed, or null). `sendAt` null sends after the account's undo
   span, `undoSendMs`; a time already past sends at once; a time past the undo span from now is refused 422
   `send-too-late`. A draft with no recipient is refused 422 `no-recipients`, and one with no From header 422 `no-from`.
 - **A send that names a `revision`** is compared with the draft before it waits and again as it goes. A
@@ -455,6 +460,10 @@ labels; one more is refused 422 `too-many-labels`.
   `subject`, `body` and `attachments`; a change made during the wait ends the send `failed` with that
   sentence, and the draft stays. A string no read answers is refused 400 `bad-request`. A send without one,
   as a person makes it on the screen, sends the draft as it stands when it goes.
+- **A send of a draft with missing pictures** is refused 422 `missing-pictures`, the error naming each one, unless
+  `acceptMissingPictures` holds its name as `missingPictures` answers it: a person who was told of it said to send
+  without it. The draft is looked at before the send waits and again as it goes, whether or not the send names a
+  `revision`; a picture lost during the wait ends the send `failed`, and the draft stays.
 - **A send waits in the service.** Taking it back while it waits keeps the draft; after it went, a taking
   back is refused 409 `conflict`. Once sent, the message goes over submission, its copy goes into the sent
   folder read where the account has one, the draft is deleted and the recipients become known addresses. A
@@ -528,7 +537,8 @@ apply, and these of its own:
 | 422 | `no-recipients` | a draft to send has no recipient |
 | 422 | `no-from` | a draft to send, or to save under a new `Message-ID`, has no From header |
 | 422 | `send-too-late` | a send's `sendAt` is past the undo span from now |
-| 422 | `draft-changed` | the draft changed after the read a send's `revision` came from |
+| 422 | `draft-changed` | the draft changed after the read the `revision` of a send, a change or an attachment came from |
+| 422 | `missing-pictures` | the body of a draft to send shows a picture the draft does not hold, and `acceptMissingPictures` does not name it |
 | 422 | `no-receipt-asked` | the message asks for no read receipt |
 | 422 | `draft-not-placed` | the server did not say where it put a saved draft, and its `Message-ID` finds it nowhere |
 | 422 | `no-lead-place` | a draft's change gives a `lead` or a `leadText` and the draft holds no place for one |

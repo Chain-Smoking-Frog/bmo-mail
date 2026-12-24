@@ -330,7 +330,7 @@ fn pictures(draft: &Draft) -> Vec<wire::DraftPicture> {
 }
 
 /// The names a draft's body shows a picture by that none of its pictures has.
-fn missing_pictures(draft: &Draft) -> Vec<String> {
+pub fn missing_pictures(draft: &Draft) -> Vec<String> {
   shown_names(&draft.html)
     .into_iter()
     .filter(|name| picture_named(&draft.pictures, name).is_none())

@@ -768,7 +768,8 @@ pub struct Draft {
   #[serde(default)]
   pub pictures: Vec<DraftPicture>,
   /// The names the body shows a picture by, as `cid:<name>`, that no picture of the draft has, each once: each
-  /// goes out as a broken picture. A quote may name one its original never held or one past the quote's limit.
+  /// would go out as a broken picture, so a send is refused unless its `acceptMissingPictures` names it. A quote
+  /// may name one its original never held or one past the quote's limit.
   #[serde(default)]
   pub missing_pictures: Vec<String>,
   pub attachments: Vec<DraftAttachment>,
@@ -778,8 +779,8 @@ pub struct Draft {
   /// The message ID of the message it answers or carries.
   pub original_id: Option<String>,
   pub changed_at: i64,
-  /// What a send names to go only while the draft is as this answer has it; null in every answer but a
-  /// draft's own read.
+  /// What a send, a change or an attachment names to be taken only while the draft is as this answer has it;
+  /// filled by a draft's own read and by a write that named one, null in every other answer.
   pub revision: Option<String>,
 }
 
@@ -826,6 +827,10 @@ pub struct DraftPatch {
   pub attachments: Option<Vec<DraftAttachment>>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub receipt_requested: Option<bool>,
+  /// The `revision` of the read the change was made on: nothing is changed unless the draft is still that. The
+  /// answer then holds the saved draft's own.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub revision: Option<String>,
 }
 
 /// A file to attach to a draft.
@@ -836,6 +841,10 @@ pub struct NewAttachment {
   pub media_type: String,
   /// The file's bytes, in base64.
   pub content: String,
+  /// The `revision` of the read the file is added to: nothing is attached unless the draft is still that. The
+  /// answer then holds the saved draft's own.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub revision: Option<String>,
 }
 
 /// Where a send stands.
@@ -871,6 +880,8 @@ pub struct Send {
   pub send_at: i64,
   /// Why it failed, in English; null unless it did.
   pub failure: Option<String>,
+  /// The code of the refusal it failed on, `upstream-failed` where the mail server failed; null unless it failed.
+  pub failure_code: Option<String>,
 }
 
 /// A send to make.
@@ -885,6 +896,10 @@ pub struct NewSend {
   /// it stands where left out.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub revision: Option<String>,
+  /// The `missingPictures` the person was told of and said to send without, by name. A missing picture not named
+  /// here refuses the send.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub accept_missing_pictures: Vec<String>,
 }
 
 /// A read receipt to send.

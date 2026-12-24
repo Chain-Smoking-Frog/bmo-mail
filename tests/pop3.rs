@@ -97,9 +97,11 @@ struct Drop {
   deletes: usize,
 }
 
-/// What the stand-in submission server took: each message's envelope recipients and its bytes.
+/// What the stand-in submission server took: each message's envelope recipients and its bytes; and whether it
+/// refuses every message once it has read it.
 #[derive(Default)]
 struct Submitted {
+  refusing: bool,
   messages: Vec<(Vec<String>, String)>,
 }
 
@@ -257,12 +259,16 @@ async fn serve_smtp(stream: TcpStream, submitted: Arc<Mutex<Submitted>>) {
         data.push(byte[0]);
       }
 
-      submitted
-        .lock()
-        .unwrap()
-        .messages
-        .push((recipients.clone(), String::from_utf8_lossy(&data).into_owned()));
-      "250 taken\r\n".to_owned()
+      let mut submitted = submitted.lock().unwrap();
+
+      if submitted.refusing {
+        "554 not taken\r\n".to_owned()
+      } else {
+        submitted
+          .messages
+          .push((recipients.clone(), String::from_utf8_lossy(&data).into_owned()));
+        "250 taken\r\n".to_owned()
+      }
     } else if upper.starts_with("QUIT") {
       let _ = write(reader.get_mut(), "221 bye\r\n").await;
       return;
@@ -390,6 +396,80 @@ async fn reached<T, F: Future<Output = Option<T>>>(what: &str, mut ask: impl FnM
   tokio::time::timeout(Duration::from_secs(20), waiting)
     .await
     .unwrap_or_else(|_| panic!("{what} in time"))
+}
+
+/// The send as it ended.
+async fn ended(client: &MailClient, send: &Send) -> Send {
+  reached("the send ends", || async {
+    let now = client.send_of("box", &send.id).await.expect("the send reads");
+
+    (now.state != SendState::Waiting).then_some(now)
+  })
+  .await
+}
+
+/// A call's refusal by a rule of the service: its code, its sentence and the step it names next.
+fn ruled_out<T: std::fmt::Debug>(called: Result<T, ClientFailure>) -> (String, String, String) {
+  match called {
+    Err(ClientFailure::Answered {
+      status: 422,
+      answer: Some(why),
+      ..
+    }) => (why.code, why.error, why.next.unwrap_or_default()),
+    other => panic!("no refusal by a rule: {other:?}"),
+  }
+}
+
+/// A reply to the inbox's one message, as it is started.
+async fn started_reply(client: &MailClient) -> Draft {
+  let id = client
+    .messages("box", &MessageQuery::default())
+    .await
+    .expect("the inbox lists")
+    .items
+    .remove(0)
+    .id;
+
+  client
+    .create_draft(
+      "box",
+      &NewDraft {
+        reply_to: Some(id),
+        ..NewDraft::default()
+      },
+    )
+    .await
+    .expect("the reply is started")
+}
+
+/// Takes the pictures off a draft and writes back the body that shows them, as two clients writing over each
+/// other do, and answers the draft read after.
+async fn lose_pictures(client: &MailClient, draft: &Draft) -> Draft {
+  for body in ["<p>No picture</p>", &draft.body] {
+    client
+      .change_draft(
+        "box",
+        &draft.id,
+        &DraftPatch {
+          body: Some(body.to_owned()),
+          ..DraftPatch::default()
+        },
+      )
+      .await
+      .expect("the body is written");
+  }
+
+  client.draft("box", &draft.id).await.expect("the draft reads")
+}
+
+/// A send of a draft `wait_ms` from now, naming no revision and accepting no missing picture.
+fn send_in(draft: &Draft, wait_ms: i64) -> NewSend {
+  NewSend {
+    draft_id: draft.id.clone(),
+    send_at: Some(chrono::Utc::now().timestamp_millis() + wait_ms),
+    revision: None,
+    accept_missing_pictures: Vec::new(),
+  }
 }
 
 #[tokio::test]
@@ -763,16 +843,12 @@ async fn a_reply_is_kept_as_a_draft_in_the_store_and_sent_over_submission() {
         draft_id: draft.id.clone(),
         send_at: Some(chrono::Utc::now().timestamp_millis()),
         revision: None,
+        accept_missing_pictures: Vec::new(),
       },
     )
     .await
     .expect("the send is made");
-  let ended = reached("the send ends", || async {
-    let now = client.send_of("box", &send.id).await.expect("the send reads");
-
-    (now.state != SendState::Waiting).then_some(now)
-  })
-  .await;
+  let ended = ended(client, &send).await;
   let submitted = fixture.submitted.lock().unwrap().messages.clone();
   let gone = client.draft("box", &draft.id).await;
   let original = client.message("box", &hello.id).await.expect("the original reads");
@@ -843,6 +919,7 @@ async fn a_send_naming_a_revision_goes_only_while_the_draft_is_still_that() {
         name: "notes.txt".to_owned(),
         media_type: "text/plain".to_owned(),
         content: "aGVsbG8gZmlsZQ==".to_owned(),
+        revision: None,
       },
     )
     .await
@@ -857,17 +934,10 @@ async fn a_send_naming_a_revision_goes_only_while_the_draft_is_still_that() {
       draft_id: attached.id.clone(),
       send_at: Some(chrono::Utc::now().timestamp_millis() + wait_ms),
       revision: Some(revision),
+      accept_missing_pictures: Vec::new(),
     };
 
     async move { client.create_send("box", &new).await }
-  };
-  let ended = |made: Send| async move {
-    reached("the send ends", || async {
-      let now = client.send_of("box", &made.id).await.expect("the send reads");
-
-      (now.state != SendState::Waiting).then_some(now)
-    })
-    .await
   };
   let subject = |subject: &str| DraftPatch {
     subject: Some(subject.to_owned()),
@@ -897,18 +967,189 @@ async fn a_send_naming_a_revision_goes_only_while_the_draft_is_still_that() {
   })
   .await;
 
-  let failed = ended(waiting).await;
+  let failed = ended(client, &waiting).await;
   let why = failed.failure.unwrap_or_default();
 
   assert_eq!(failed.state, SendState::Failed);
+  assert_eq!(failed.failure_code.as_deref(), Some("draft-changed"));
   assert!(why.ends_with(": body"), "{why}");
   assert!(fixture.submitted.lock().unwrap().messages.is_empty(), "nothing went out");
 
   // The draft stays, and unchanged since this read it goes.
-  let sent = ended(send(read().await, 0).await.expect("the send is made")).await;
+  let sent = ended(client, &send(read().await, 0).await.expect("the send is made")).await;
+
+  assert_eq!(sent.state, SendState::Sent, "{:?}", sent.failure);
+  assert_eq!(sent.failure_code, None);
+  assert_eq!(fixture.submitted.lock().unwrap().messages.len(), 1);
+}
+
+#[tokio::test]
+async fn a_write_naming_a_revision_changes_the_draft_only_while_it_is_still_that() {
+  let fixture = fixture("write", &[("u-hello", HELLO)], false).await;
+  let client = &fixture.client;
+  let id = started_reply(client).await.id;
+  let read = || async { client.draft("box", &id).await.expect("the draft reads") };
+  let subject = |subject: &str, revision: Option<String>| DraftPatch {
+    subject: Some(subject.to_owned()),
+    body: Some(format!("<p>{subject}</p>")),
+    revision,
+    ..DraftPatch::default()
+  };
+  let file = |name: &str, revision: Option<String>| NewAttachment {
+    name: name.to_owned(),
+    media_type: "text/plain".to_owned(),
+    content: "aGVsbG8gZmlsZQ==".to_owned(),
+    revision,
+  };
+  let opened = read().await.revision;
+
+  // Another client changes the draft and attaches a file to it.
+  let elsewhere = client
+    .change_draft("box", &id, &subject("Elsewhere", None))
+    .await
+    .expect("the draft is changed elsewhere");
+
+  assert_eq!(elsewhere.revision, None, "a write that names no revision is answered none");
+  client
+    .attach("box", &id, &file("plan.txt", None))
+    .await
+    .expect("a file is attached elsewhere");
+
+  let stands = read().await;
+
+  for refused in [
+    client.change_draft("box", &id, &subject("Here", opened.clone())).await,
+    client.attach("box", &id, &file("here.txt", opened)).await,
+  ] {
+    let (code, why, _) = ruled_out(refused);
+
+    assert_eq!(code, "draft-changed");
+    assert!(why.ends_with(": subject, body, attachments"), "{why}");
+  }
+
+  let after = read().await;
+  let files = |draft: &Draft| draft.attachments.iter().map(|one| one.name.clone()).collect::<Vec<_>>();
+
+  assert_eq!((&after.subject, &after.body), (&stands.subject, &stands.body));
+  assert_eq!(files(&after), ["plan.txt"]);
+  assert_eq!(after.revision, stands.revision, "a refused write changes nothing");
+
+  let changed = client
+    .change_draft("box", &id, &subject("Here", after.revision))
+    .await
+    .expect("the draft as it was read is changed");
+
+  assert!(changed.revision.is_some());
+  assert_eq!(changed.revision, read().await.revision);
+
+  let attached = client
+    .attach("box", &id, &file("here.txt", changed.revision))
+    .await
+    .expect("a file is attached to what the change answered");
+
+  assert_eq!(files(&attached), ["plan.txt", "here.txt"]);
+  assert_eq!(attached.revision, read().await.revision);
+
+  let send = NewSend {
+    revision: attached.revision.clone(),
+    ..send_in(&attached, 0)
+  };
+  let sent = ended(client, &client.create_send("box", &send).await.expect("the send is made")).await;
+
+  assert_eq!(sent.state, SendState::Sent, "{:?}", sent.failure);
+}
+
+#[tokio::test]
+async fn a_draft_that_lost_pictures_goes_only_where_the_send_accepts_each_by_name() {
+  let fixture = fixture("lost", &[("u-pictured", PICTURED)], false).await;
+  let client = &fixture.client;
+  let lost = lose_pictures(client, &started_reply(client).await).await;
+  let names = lost.missing_pictures.clone();
+  let send = |revision: Option<String>, accepted: &[String]| {
+    let new = NewSend {
+      revision,
+      accept_missing_pictures: accepted.to_vec(),
+      ..send_in(&lost, 0)
+    };
+
+    async move { client.create_send("box", &new).await }
+  };
+
+  assert_eq!(names.len(), 2, "{names:?}");
+
+  for revision in [None, lost.revision.clone()] {
+    let (code, why, next) = ruled_out(send(revision, &[]).await);
+
+    assert_eq!(code, "missing-pictures");
+    assert!(why.ends_with(&format!(": {}, {}", names[0], names[1])), "{why}");
+    assert!(next.contains("acceptMissingPictures"), "{next}");
+  }
+
+  let (code, why, _) = ruled_out(send(None, &names[..1]).await);
+
+  assert_eq!(code, "missing-pictures");
+  assert!(why.ends_with(&format!(": {}", names[1])), "only the one not accepted is named: {why}");
+  assert!(fixture.submitted.lock().unwrap().messages.is_empty(), "nothing went out");
+
+  let sent = ended(client, &send(lost.revision.clone(), &names).await.expect("the send is made")).await;
 
   assert_eq!(sent.state, SendState::Sent, "{:?}", sent.failure);
   assert_eq!(fixture.submitted.lock().unwrap().messages.len(), 1);
+}
+
+/// The message [`PICTURED`] with the part of every picture it shows.
+fn whole_pictured() -> String {
+  PICTURED.replace("<img src=\"cid:lost@example.com\">", "")
+}
+
+#[tokio::test]
+async fn a_picture_lost_while_a_send_waits_ends_the_send_failed_with_its_code() {
+  let fixture = fixture("waiting", &[("u-pictured", &whole_pictured())], false).await;
+  let client = &fixture.client;
+  let reply = started_reply(client).await;
+  let waiting = client.create_send("box", &send_in(&reply, 1500)).await.expect("the send is made");
+  let lost = lose_pictures(client, &reply).await;
+  let failed = ended(client, &waiting).await;
+  let why = failed.failure.unwrap_or_default();
+
+  assert_eq!(failed.state, SendState::Failed);
+  assert_eq!(failed.failure_code.as_deref(), Some("missing-pictures"));
+  assert!(why.ends_with(&format!(": {}", lost.missing_pictures[0])), "{why}");
+  assert!(fixture.submitted.lock().unwrap().messages.is_empty(), "nothing went out");
+  assert!(client.draft("box", &reply.id).await.is_ok(), "the draft stays");
+}
+
+#[tokio::test]
+async fn a_draft_the_server_refused_is_held_to_its_pictures_as_it_is_sent_again() {
+  let fixture = fixture("refused", &[("u-pictured", &whole_pictured())], false).await;
+  let client = &fixture.client;
+  let reply = started_reply(client).await;
+
+  fixture.submitted.lock().unwrap().refusing = true;
+
+  let send = client.create_send("box", &send_in(&reply, 0)).await.expect("the send is made");
+  let failed = ended(client, &send).await;
+
+  assert_eq!(failed.state, SendState::Failed);
+  assert_eq!(failed.failure_code.as_deref(), Some("upstream-failed"));
+
+  fixture.submitted.lock().unwrap().refusing = false;
+  lose_pictures(client, &reply).await;
+
+  assert_eq!(ruled_out(client.create_send("box", &send_in(&reply, 0)).await).0, "missing-pictures");
+}
+
+#[tokio::test]
+async fn a_draft_whose_send_was_taken_back_is_held_to_its_pictures_as_it_is_sent_again() {
+  let fixture = fixture("undone", &[("u-pictured", &whole_pictured())], false).await;
+  let client = &fixture.client;
+  let reply = started_reply(client).await;
+  let waiting = client.create_send("box", &send_in(&reply, 5000)).await.expect("the send is made");
+
+  client.cancel_send("box", &waiting.id).await.expect("the send is taken back");
+  lose_pictures(client, &reply).await;
+
+  assert_eq!(ruled_out(client.create_send("box", &send_in(&reply, 0)).await).0, "missing-pictures");
 }
 
 #[tokio::test]
@@ -1113,6 +1354,7 @@ async fn a_reply_is_sent_with_the_pictures_its_quote_shows_and_only_as_it_was_re
         draft_id: reply.id.clone(),
         send_at: Some(chrono::Utc::now().timestamp_millis()),
         revision: Some(answered.to_string()),
+        accept_missing_pictures: reply.missing_pictures.clone(),
       },
     )
     .await
@@ -1191,6 +1433,7 @@ async fn a_reply_carries_a_picture_its_quote_shows_many_times_once() {
         draft_id: reply.id.clone(),
         send_at: Some(chrono::Utc::now().timestamp_millis()),
         revision: read.revision,
+        accept_missing_pictures: read.missing_pictures,
       },
     )
     .await
@@ -1347,6 +1590,7 @@ async fn a_picture_a_forward_hides_is_listed_and_goes_out() {
         draft_id: forward.id.clone(),
         send_at: Some(chrono::Utc::now().timestamp_millis()),
         revision: read.revision,
+        accept_missing_pictures: read.missing_pictures,
       },
     )
     .await

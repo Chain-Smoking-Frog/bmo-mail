@@ -15,8 +15,8 @@ use crate::fault::MailFault;
 use crate::http::{Refused, Standing};
 use crate::wire::{Send, SendState};
 use crate::writing::addresses::record_addresses;
+use crate::writing::agreed::Agreed;
 use crate::writing::compose::sender_of;
-use crate::writing::revision::DraftRevision;
 
 /// The kind of the event a send's change makes.
 pub const SEND_CHANGED: &str = "send.changed";
@@ -86,13 +86,15 @@ impl Sends {
     held.retain(|_, entry| entry.account != account);
   }
 
-  /// Moves a send to where it now stands, and answers it.
-  fn settle(&self, id: &str, state: SendState, failure: Option<String>) -> Option<Send> {
+  /// Keeps how a send ended, and answers it.
+  fn settle(&self, id: &str, ended: &Result<(), MailFault>) -> Option<Send> {
     let mut held = held(self);
     let entry = held.get_mut(id)?;
+    let fault = ended.as_ref().err();
 
-    entry.send.state = state;
-    entry.send.failure = failure;
+    entry.send.state = if fault.is_some() { SendState::Failed } else { SendState::Sent };
+    entry.send.failure = fault.map(MailFault::to_string);
+    entry.send.failure_code = fault.map(|fault| fault.code().to_owned());
 
     Some(entry.send.clone())
   }
@@ -106,19 +108,19 @@ fn random_hex(bytes: usize) -> String {
 }
 
 /// A send of the draft a `Message-ID` names: it waits until `send_at`, and then goes. A draft that is not there,
-/// no longer has the revision expected, or has no recipient or no From header, is refused before anything
-/// waits; the revision is compared again as the draft goes.
+/// is no longer what was agreed on, has no recipient or no From header, or shows a missing picture not agreed to,
+/// is refused before anything waits; what was agreed on is held against the draft again as it goes.
 pub async fn queue_send(
   standing: Arc<Standing>,
   mailbox: Arc<dyn Mailbox>,
   account: &Account,
   draft_id: &str,
   send_at: i64,
-  expected: Option<DraftRevision>,
+  agreed: Agreed,
 ) -> Result<Send, MailFault> {
   let draft = mailbox.draft(draft_id).await?;
 
-  if let Some(expected) = &expected {
+  if let Some(expected) = &agreed.revision {
     expected.check(&mailbox.revision(&draft).await?)?;
   }
 
@@ -127,6 +129,7 @@ pub async fn queue_send(
   }
 
   sender_of(&draft)?;
+  agreed.check_pictures(&draft)?;
 
   let id = random_hex(9);
   let send = Send {
@@ -136,6 +139,7 @@ pub async fn queue_send(
     state: SendState::Waiting,
     send_at,
     failure: None,
+    failure_code: None,
   };
 
   held(&standing.sends).insert(
@@ -165,7 +169,7 @@ pub async fn queue_send(
         return;
       }
 
-      let sent = match mailbox.send_draft(&draft_id, expected.as_ref()).await {
+      let sent = match mailbox.send_draft(&draft_id, &agreed).await {
         Ok(recipients) => {
           let now = chrono::Utc::now().timestamp_millis();
 
@@ -174,12 +178,9 @@ pub async fn queue_send(
         }
         Err(fault) => Err(fault),
       };
-      let (settled, kept) = match sent {
-        Ok(()) => (standing.sends.settle(&id, SendState::Sent, None), SETTLED_KEPT),
-        Err(fault) => (standing.sends.settle(&id, SendState::Failed, Some(fault.to_string())), FAILED_KEPT),
-      };
+      let kept = if sent.is_ok() { SETTLED_KEPT } else { FAILED_KEPT };
 
-      if let Some(send) = settled {
+      if let Some(send) = standing.sends.settle(&id, &sent) {
         standing.events.publish(SEND_CHANGED, (&account).into(), &send).await;
       }
 

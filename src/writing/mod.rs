@@ -2,6 +2,7 @@
 //! read receipts, and the addresses completion offers.
 
 pub mod addresses;
+pub mod agreed;
 pub mod compose;
 pub mod drafts;
 pub mod lead;

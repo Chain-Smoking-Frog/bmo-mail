@@ -26,6 +26,13 @@
         "string",
         "null"
       ]
+    },
+    "failureCode": {
+      "description": "The code of the refusal it failed on, `upstream-failed` where the mail server failed; null unless it failed.",
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [

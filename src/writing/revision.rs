@@ -114,7 +114,9 @@ impl DraftRevision {
         "draft-changed",
         format!("the draft changed after it was read: {}", changed.join(", ")),
       )
-      .next("Read the draft again, show it to the person, and send it only once they say so again."),
+      .next(
+        "Read the draft again and show it to the person; change it or send it only once they say so again.",
+      ),
     )
   }
 }

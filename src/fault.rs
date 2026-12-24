@@ -21,6 +21,14 @@ impl MailFault {
   pub fn server(why: impl Display) -> Self {
     Self::Server(why.to_string())
   }
+
+  /// The code the fault is refused under.
+  pub fn code(&self) -> &str {
+    match self {
+      Self::Refused(refused) => &refused.code,
+      Self::Server(_) => UPSTREAM_FAILED,
+    }
+  }
 }
 
 /// The fault's own words, for a log line.

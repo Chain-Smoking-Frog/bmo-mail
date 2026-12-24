@@ -688,6 +688,8 @@ submission server, with its drafts kept in the store.
   the draft and records the recipients as known addresses. A service that stops during the wait leaves
   the draft in drafts, never a half-sent message. A send that names the revision of a read goes only while
   the draft's recipients, subject, body, pictures and attachments are what was read (`docs/api.md`, 「Writing」).
+  A draft whose body shows a picture it does not hold goes only where the send accepts that picture by name, held
+  to it before the wait and again as it goes.
 
 ## Read receipts
 

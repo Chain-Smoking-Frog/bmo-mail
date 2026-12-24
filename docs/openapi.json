@@ -705,6 +705,7 @@
           "forbidden",
           "bad-request",
           "not-found",
+          "draft-changed",
           "no-lead-place",
           "draft-not-placed",
           "failed",
@@ -781,6 +782,7 @@
           "forbidden",
           "bad-request",
           "not-found",
+          "draft-changed",
           "too-large",
           "draft-not-placed",
           "failed",
@@ -2113,6 +2115,7 @@
           "no-from",
           "send-too-late",
           "draft-changed",
+          "missing-pictures",
           "failed",
           "upstream-failed",
           "not-ready"
@@ -4077,7 +4080,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The names the body shows a picture by, as `cid:<name>`, that no picture of the draft has, each once: each\ngoes out as a broken picture. A quote may name one its original never held or one past the quote's limit.",
+            "description": "The names the body shows a picture by, as `cid:<name>`, that no picture of the draft has, each once: each\nwould go out as a broken picture, so a send is refused unless its `acceptMissingPictures` names it. A quote\nmay name one its original never held or one past the quote's limit.",
             "default": []
           },
           "attachments": {
@@ -4117,7 +4120,7 @@
               "string",
               "null"
             ],
-            "description": "What a send names to go only while the draft is as this answer has it; null in every answer but a\ndraft's own read."
+            "description": "What a send, a change or an attachment names to be taken only while the draft is as this answer has it;\nfilled by a draft's own read and by a write that named one, null in every other answer."
           }
         },
         "required": [
@@ -4330,6 +4333,13 @@
               "boolean",
               "null"
             ]
+          },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `revision` of the read the change was made on: nothing is changed unless the draft is still that. The\nanswer then holds the saved draft's own."
           }
         },
         "description": "A draft's change: each field given replaces the draft's own."
@@ -4347,6 +4357,13 @@
           "content": {
             "type": "string",
             "description": "The file's bytes, in base64."
+          },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `revision` of the read the file is added to: nothing is attached unless the draft is still that. The\nanswer then holds the saved draft's own."
           }
         },
         "required": [
@@ -5177,6 +5194,13 @@
               "null"
             ],
             "description": "Why it failed, in English; null unless it did."
+          },
+          "failureCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The code of the refusal it failed on, `upstream-failed` where the mail server failed; null unless it failed."
           }
         },
         "required": [
@@ -5220,6 +5244,13 @@
               "null"
             ],
             "description": "The `revision` of the read the send was agreed on: the draft goes only while it is still that; sent as\nit stands where left out."
+          },
+          "acceptMissingPictures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The `missingPictures` the person was told of and said to send without, by name. A missing picture not named\nhere refuses the send."
           }
         },
         "required": [
@@ -6042,7 +6073,7 @@
     },
     "responses": {
       "Error": {
-        "description": "A failure, in the common error shape. The codes:\n- `bad-request` (400): the body, the query or the path is not the shape the route takes\n- `unauthorized` (401): the bearer token is missing or wrong\n- `forbidden` (403): the owner key is missing, or the person it names holds no relation allowing what was asked\n- `no-route` (404): no route answers this method and path\n- `not-found` (404): nothing stands at the key the path names\n- `conflict` (409): an account's or a label's name is taken, or a send has already gone\n- `gone` (410): the events after the number asked for are no longer kept\n- `too-large` (413): a file or a message is past the size the submission server takes\n- `too-many-labels` (422): the account holds the most labels it may\n- `flag-not-settable` (422): a flag is not one a request may set\n- `unknown-label` (422): a body names a label the account does not hold\n- `unknown-folder` (422): a body names a folder the mailbox does not hold\n- `unknown-message` (422): a body names a message the account does not hold\n- `outside-trash` (422): a message to delete is not in spam or trash\n- `no-recipients` (422): a draft to send has no recipient\n- `send-too-late` (422): a send's sendAt is past the undo span from now\n- `draft-changed` (422): the draft changed after the read a send names\n- `no-receipt-asked` (422): the message asks for no read receipt\n- `draft-not-placed` (422): the server did not say where it put a saved draft\n- `no-lead-place` (422): a draft's change gives a lead or a leadText and the draft holds no place for one\n- `unknown-kind` (422): a body names a kind of account the service does not declare\n- `sign-in-failed` (422): the account's servers did not take its sign-in\n- `no-authorization` (422): an authorization is asked for a kind that signs in by password\n- `unknown-authorization` (422): a body names an authorization that is not the owner's, has run out or was used\n- `failed` (500): the service failed\n- `upstream-failed` (502): the mail server or the account service did not answer, or failed\n- `not-ready` (503): the service has no key file to seal an account's secrets with, or no account service to ask relations of",
+        "description": "A failure, in the common error shape. The codes:\n- `bad-request` (400): the body, the query or the path is not the shape the route takes\n- `unauthorized` (401): the bearer token is missing or wrong\n- `forbidden` (403): the owner key is missing, or the person it names holds no relation allowing what was asked\n- `no-route` (404): no route answers this method and path\n- `not-found` (404): nothing stands at the key the path names\n- `conflict` (409): an account's or a label's name is taken, or a send has already gone\n- `gone` (410): the events after the number asked for are no longer kept\n- `too-large` (413): a file or a message is past the size the submission server takes\n- `too-many-labels` (422): the account holds the most labels it may\n- `flag-not-settable` (422): a flag is not one a request may set\n- `unknown-label` (422): a body names a label the account does not hold\n- `unknown-folder` (422): a body names a folder the mailbox does not hold\n- `unknown-message` (422): a body names a message the account does not hold\n- `outside-trash` (422): a message to delete is not in spam or trash\n- `no-recipients` (422): a draft to send has no recipient\n- `send-too-late` (422): a send's sendAt is past the undo span from now\n- `draft-changed` (422): the draft changed after the read a send or a change names\n- `missing-pictures` (422): the body of a draft to send shows a picture the draft does not hold and the send does not accept\n- `no-receipt-asked` (422): the message asks for no read receipt\n- `draft-not-placed` (422): the server did not say where it put a saved draft\n- `no-lead-place` (422): a draft's change gives a lead or a leadText and the draft holds no place for one\n- `unknown-kind` (422): a body names a kind of account the service does not declare\n- `sign-in-failed` (422): the account's servers did not take its sign-in\n- `no-authorization` (422): an authorization is asked for a kind that signs in by password\n- `unknown-authorization` (422): a body names an authorization that is not the owner's, has run out or was used\n- `failed` (500): the service failed\n- `upstream-failed` (502): the mail server or the account service did not answer, or failed\n- `not-ready` (503): the service has no key file to seal an account's secrets with, or no account service to ask relations of",
         "content": {
           "application/json": {
             "schema": {

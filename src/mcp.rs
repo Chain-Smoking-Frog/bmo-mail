@@ -440,6 +440,7 @@ pub fn tools() -> Vec<MailTool> {
           lead_text: asked.lead_text,
           attachments: asked.attachments,
           receipt_requested: asked.receipt_requested,
+          revision: None,
         };
 
         client
@@ -467,6 +468,7 @@ pub fn tools() -> Vec<MailTool> {
           draft_id: asked.draft_id,
           send_at: asked.send_at,
           revision: Some(asked.revision),
+          accept_missing_pictures: Vec::new(),
         };
 
         client.create_send(&asked.account_name, &send).await.map_err(ToolFailure::Client)

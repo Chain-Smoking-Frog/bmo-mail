@@ -59,7 +59,7 @@
       "default": []
     },
     "missingPictures": {
-      "description": "The names the body shows a picture by, as `cid:<name>`, that no picture of the draft has, each once: each\ngoes out as a broken picture. A quote may name one its original never held or one past the quote's limit.",
+      "description": "The names the body shows a picture by, as `cid:<name>`, that no picture of the draft has, each once: each\nwould go out as a broken picture, so a send is refused unless its `acceptMissingPictures` names it. A quote\nmay name one its original never held or one past the quote's limit.",
       "type": "array",
       "items": {
         "type": "string"
@@ -99,7 +99,7 @@
       "format": "int64"
     },
     "revision": {
-      "description": "What a send names to go only while the draft is as this answer has it; null in every answer but a\ndraft's own read.",
+      "description": "What a send, a change or an attachment names to be taken only while the draft is as this answer has it;\nfilled by a draft's own read and by a write that named one, null in every other answer.",
       "type": [
         "string",
         "null"

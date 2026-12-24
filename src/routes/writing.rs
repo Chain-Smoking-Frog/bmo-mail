@@ -11,7 +11,7 @@ use base64::engine::general_purpose::STANDARD;
 use crate::account_settings::read_settings;
 use crate::fault::MailFault;
 use crate::http::{Answer, Call, Guard, Operation, Refused, Route, answer, inline, nothing, schema};
-use crate::mail::{AttachmentRef, MailAddress};
+use crate::mail::{self, AttachmentRef, MailAddress};
 use crate::members::address_of;
 use crate::routes::requests::{MailContext, address_shaped, message_at, one_line, with_account};
 use crate::wire::{
@@ -19,6 +19,7 @@ use crate::wire::{
   NewSend, Page, Receipt, Send,
 };
 use crate::writing::addresses::suggest_addresses;
+use crate::writing::agreed::Agreed;
 use crate::writing::compose::{Quoted, forward_draft, new_draft, reply_draft};
 use crate::writing::drafts::member;
 use crate::writing::lead::{with_lead, with_lead_text};
@@ -192,6 +193,42 @@ impl Route for ReadDraft {
 
 crate::route!(ReadDraft);
 
+/// The draft a write changes, refused where it is no longer the revision the write names.
+async fn written_on(
+  mail: &MailContext,
+  id: &str,
+  read: Option<&DraftRevision>,
+) -> Result<mail::Draft, MailFault> {
+  let draft = mail.mailbox.draft(id).await?;
+
+  if let Some(read) = read {
+    read.check(&mail.mailbox.revision(&draft).await?)?;
+  }
+
+  Ok(draft)
+}
+
+/// The draft saved, as a write answers it: with its new revision where the write named the one it was made on.
+async fn saved(
+  mail: &MailContext,
+  draft: &mail::Draft,
+  read: Option<&DraftRevision>,
+) -> Result<Draft, MailFault> {
+  let saved = mail.mailbox.save_draft(draft).await?;
+  let mut answered = member(mail.name(), &saved);
+
+  if read.is_some() {
+    answered.revision = Some(mail.mailbox.revision(&saved).await?.to_string());
+  }
+
+  Ok(answered)
+}
+
+/// A revision a request names, read.
+fn named_revision(written: Option<&str>) -> Result<Option<DraftRevision>, Refused> {
+  written.map(str::parse).transpose()
+}
+
 /// `PATCH /accounts/{accountName}/drafts/{draftId}`: the fields given replace the draft's own, and the draft
 /// is saved anew under the same id.
 pub struct ChangeDraft;
@@ -208,7 +245,7 @@ impl Route for ChangeDraft {
     body: Some(schema::<DraftPatch>),
     status: 200,
     answer: Answer::Json(schema::<Draft>),
-    codes: &["not-found", "no-lead-place", "draft-not-placed"],
+    codes: &["not-found", "draft-changed", "no-lead-place", "draft-not-placed"],
     guard: Guard::Screen,
   };
 
@@ -224,8 +261,10 @@ impl Route for ChangeDraft {
       ));
     }
 
+    let read = named_revision(patch.revision.as_deref())?;
+
     with_account(&mut call, |mail| async move {
-      let mut draft = mail.mailbox.draft(&id).await?;
+      let mut draft = written_on(&mail, &id, read.as_ref()).await?;
 
       if let Some(to) = &patch.to {
         draft.to = recipients(to)?;
@@ -274,9 +313,7 @@ impl Route for ChangeDraft {
         draft.receipt = receipt;
       }
 
-      let saved = mail.mailbox.save_draft(&draft).await?;
-
-      Ok(answer(StatusCode::OK, &member(mail.name(), &saved)))
+      Ok(answer(StatusCode::OK, &saved(&mail, &draft, read.as_ref()).await?))
     })
     .await
   }
@@ -333,19 +370,20 @@ impl Route for CreateAttachment {
     body: Some(schema::<NewAttachment>),
     status: 201,
     answer: Answer::Json(schema::<Draft>),
-    codes: &["not-found", "too-large", "draft-not-placed"],
+    codes: &["not-found", "draft-changed", "too-large", "draft-not-placed"],
     guard: Guard::Screen,
   };
 
   async fn answer(&self, mut call: Call) -> Result<Response, Refused> {
     let id = call.key("draftId").await?;
     let file: NewAttachment = call.body().await?;
+    let read = named_revision(file.revision.as_deref())?;
 
     with_account(&mut call, |mail| async move {
       let bytes = STANDARD
         .decode(file.content.trim())
         .map_err(|why| Refused::bad_request(format!("the content is not base64: {why}")))?;
-      let mut draft = mail.mailbox.draft(&id).await?;
+      let mut draft = written_on(&mail, &id, read.as_ref()).await?;
       let mut sizes: Vec<u64> = draft
         .attachments
         .iter()
@@ -375,9 +413,7 @@ impl Route for CreateAttachment {
         size: staged.size,
       });
 
-      let saved = mail.mailbox.save_draft(&draft).await?;
-
-      Ok(answer(StatusCode::CREATED, &member(mail.name(), &saved)))
+      Ok(answer(StatusCode::CREATED, &saved(&mail, &draft, read.as_ref()).await?))
     })
     .await
   }
@@ -401,13 +437,23 @@ impl Route for CreateSend {
     body: Some(schema::<NewSend>),
     status: 201,
     answer: Answer::Json(schema::<Send>),
-    codes: &["not-found", "no-recipients", "no-from", "send-too-late", "draft-changed"],
+    codes: &[
+      "not-found",
+      "no-recipients",
+      "no-from",
+      "send-too-late",
+      "draft-changed",
+      "missing-pictures",
+    ],
     guard: Guard::Screen,
   };
 
   async fn answer(&self, mut call: Call) -> Result<Response, Refused> {
     let new: NewSend = call.body().await?;
-    let expected = new.revision.as_deref().map(str::parse::<DraftRevision>).transpose()?;
+    let agreed = Agreed {
+      revision: named_revision(new.revision.as_deref())?,
+      missing_pictures: new.accept_missing_pictures,
+    };
 
     with_account(&mut call, |mail| async move {
       let standing = Arc::clone(&mail.standing);
@@ -423,7 +469,7 @@ impl Route for CreateSend {
         Some(at) => at,
       };
       let mailbox = Arc::clone(&mail.mailbox);
-      let send = queue_send(standing, mailbox, &mail.account, &new.draft_id, send_at, expected).await?;
+      let send = queue_send(standing, mailbox, &mail.account, &new.draft_id, send_at, agreed).await?;
       mail.standing.events.publish(SEND_CHANGED, (&mail.account).into(), &send).await;
 
       Ok(answer(StatusCode::CREATED, &send))

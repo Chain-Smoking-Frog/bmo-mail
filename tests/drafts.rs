@@ -11,6 +11,7 @@ use bmo_mail::mail::{
 };
 use bmo_mail::settings::Settings;
 use bmo_mail::wording::Wording;
+use bmo_mail::writing::agreed::Agreed;
 use bmo_mail::writing::compose::{
   Purpose, Quoted, ResolvedAttachment, build_message, forward_draft, html_to_text, new_draft, reply_draft,
 };
@@ -135,7 +136,7 @@ async fn a_message_id_a_receipt_and_a_send_each_need_the_from_header() {
   draft.receipt = false;
 
   let (code, why) = refusal(
-    outgoing(&NoParts, Path::new("."), None, &draft, None)
+    outgoing(&NoParts, Path::new("."), None, &draft, &Agreed::default())
       .await
       .err()
       .expect("a draft with no sender is not sent"),
@@ -438,6 +439,34 @@ fn a_quote_leaves_out_only_the_pictures_past_its_limit_and_says_so_above_it() {
       .html
       .contains("left out")
   );
+}
+
+#[tokio::test]
+async fn a_quote_that_left_a_picture_out_goes_only_where_the_picture_is_accepted() {
+  let wording =
+    Wording::load(&support::settings(&scratch("drafts", "accepted"), &[])).expect("the words load");
+  let mut original = read_back(b"");
+
+  original.html = Some("<img src=\"cid:big\">".to_owned());
+
+  let quoted = Quoted::of(original, &[picture("big", &[7; 100])], 10);
+  let mut draft = reply_draft(&quoted, "tester@example.com", false, &settings(), &wording);
+
+  draft.to = unsigned().to;
+
+  let sending = |missing_pictures: Vec<String>| {
+    let agreed = Agreed {
+      missing_pictures,
+      ..Agreed::default()
+    };
+    let draft = &draft;
+
+    async move { outgoing(&NoParts, Path::new("."), None, draft, &agreed).await }
+  };
+  let refused = sending(Vec::new()).await.err().expect("the left out picture is not accepted");
+
+  assert_eq!(refusal(refused).0, "missing-pictures");
+  assert!(sending(member("tester", &draft).missing_pictures).await.is_ok());
 }
 
 #[test]

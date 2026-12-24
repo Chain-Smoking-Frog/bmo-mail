@@ -339,6 +339,7 @@ impl Entry for ChangeDraft {
       lead_text: ask.lead_text,
       attachments: ask.attachments.map(kept),
       receipt_requested: ask.receipt_requested,
+      revision: None,
     };
     let draft = call
       .mail()
@@ -381,6 +382,7 @@ impl Entry for AttachFile {
       name: shown_as(file, ask.name),
       media_type: ask.media_type.unwrap_or_default(),
       content: STANDARD.encode(&bytes),
+      revision: None,
     };
     let draft = call.mail().attach(&ask.account_name, &ask.draft_id, &new).await.map_err(refused)?;
 
@@ -414,6 +416,7 @@ impl Entry for SendDraft {
       draft_id: ask.draft_id,
       send_at: ask.send_at,
       revision: Some(ask.revision),
+      accept_missing_pictures: Vec::new(),
     };
     let send = call.mail().create_send(&ask.account_name, &send).await.map_err(refused)?;
     let zone = call.zone()?;
