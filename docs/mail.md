@@ -409,7 +409,8 @@ submission server, with its drafts kept in the store.
   the subject and the addresses, never the text, since reading the text would fetch every message whole.
 - **A message read whole** is fetched with `RETR` and read as an IMAP message's parts are: its parts
   numbered as IMAP numbers them, its bodies decoded by their charset, an attachment or an inline picture
-  served by its number or its content id. The first time a message is read whole its parts and its snippet
+  served by its number or its content id. A reply or a forward takes its original and every picture the
+  original shows from one `RETR`. The first time a message is read whole its parts and its snippet
   are kept on its row, so the list shows them after; a message not yet read whole stands in the list with
   neither, and with no attachment mark.
 - **A message past 20 MiB, the most the POP3 client reads in one answer,** stands in the list from its

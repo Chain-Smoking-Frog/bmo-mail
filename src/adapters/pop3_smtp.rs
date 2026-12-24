@@ -20,7 +20,7 @@ use crate::imap::part_number;
 use crate::imap::views::{page_cursor, page_scope};
 use crate::labels::label_id_of;
 use crate::mail::{
-  Draft, FolderRole, MailAddress, MailFolder, MailFolderState, MailMessage, MailRef, OpenedPart,
+  Draft, FolderRole, MailAddress, MailFolder, MailFolderState, MailMessage, MailRef, OpenedPart, Picture,
 };
 use crate::members::bare_id;
 use crate::pop3::drafts::{
@@ -28,7 +28,7 @@ use crate::pop3::drafts::{
   keep_draft_flags,
 };
 use crate::pop3::maildrop::{Maildrop, Row, keep_flags, row, rows};
-use crate::pop3::mime::{open_part, part_by_cid, read_whole};
+use crate::pop3::mime::{open_part, open_parts, part_by_cid, read_whole};
 use crate::pop3::search::Judged;
 use crate::pop3::session::open;
 use crate::pop3::watcher::Pop3Watcher;
@@ -39,6 +39,7 @@ use crate::wire::{AccountKind, FieldKind, KindServers, MessageQuery, Protocol, S
 use crate::wording::Wording;
 use crate::writing::compose::{Purpose, build_message, new_message_id, sender_of};
 use crate::writing::drafts::{PartSource, draft_of, resolve_attachments};
+use crate::writing::pictures::{picture_of, shown_parts};
 use crate::writing::receipts::build_receipt;
 use crate::writing::revision::DraftRevision;
 use crate::writing::submission::{self, SendingLimit, original_mark, outgoing, submit};
@@ -302,20 +303,35 @@ impl Pop3SmtpMailbox {
     Ok(page_cut(found, cursor, limit))
   }
 
+  /// A message with its bodies and the whole of it, from one reading of where it stands.
+  async fn read_at(&self, at: &MailRef) -> Result<Option<(MailMessage, Vec<u8>)>, MailFault> {
+    match at.folder.as_str() {
+      INBOX => Ok(self.maildrop.whole(at.uid).await?.map(|(row, raw)| (whole_message(&row, &raw), raw))),
+      DRAFTS => Ok(self.draft_at(at).await?.map(|draft| (draft_message(&draft, true), draft.message))),
+      _ => Ok(None),
+    }
+  }
+
   async fn message_at(&self, at: &MailRef) -> Result<Option<MailMessage>, MailFault> {
-    if at.folder == DRAFTS {
-      return Ok(self.draft_at(at).await?.map(|draft| draft_message(&draft, true)));
-    }
+    Ok(self.read_at(at).await?.map(|(message, _)| message))
+  }
 
-    if at.folder != INBOX {
-      return Ok(None);
-    }
-
-    let Some((row, raw)) = self.maildrop.whole(at.uid).await? else {
+  async fn pictured_message_at(
+    &self,
+    at: &MailRef,
+  ) -> Result<Option<(MailMessage, Vec<Picture>)>, MailFault> {
+    let Some((message, raw)) = self.read_at(at).await? else {
       return Ok(None);
     };
+    let shown = shown_parts(&message);
+    let numbers: Vec<&str> = shown.iter().map(|part| part.part.as_str()).collect();
+    let pictures = shown
+      .iter()
+      .zip(open_parts(&raw, &numbers))
+      .filter_map(|(part, opened)| picture_of(part, opened?))
+      .collect();
 
-    Ok(Some(whole_message(&row, &raw)))
+    Ok(Some((message, pictures)))
   }
 
   async fn thread_of(&self, key: &str, folder: Option<&str>) -> Result<Vec<MailMessage>, MailFault> {
@@ -649,6 +665,10 @@ impl Mailbox for Pop3SmtpMailbox {
 
   fn message<'a>(&'a self, at: &'a MailRef) -> Pending<'a, Option<MailMessage>> {
     Box::pin(self.message_at(at))
+  }
+
+  fn pictured_message<'a>(&'a self, at: &'a MailRef) -> Pending<'a, Option<(MailMessage, Vec<Picture>)>> {
+    Box::pin(self.pictured_message_at(at))
   }
 
   fn row<'a>(&'a self, at: &'a MailRef) -> Pending<'a, Option<MailMessage>> {

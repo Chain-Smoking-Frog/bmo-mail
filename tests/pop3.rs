@@ -87,12 +87,13 @@ const ASKING: &str = "Received: from relay.example.com by mx.example.com; Tue, 2
                       Date: Tue, 20 Oct 2026 11:59:00 +0900\r\n\r\nplease confirm\r\n";
 
 /// What the stand-in POP3 server holds and saw: the maildrop's messages by `UIDL`, whether it speaks RFC 1939
-/// alone and refuses `CAPA` and `TOP`, how many sessions signed in, and every `DELE` it was sent.
+/// alone and refuses `CAPA` and `TOP`, how many sessions signed in, and every `RETR` and `DELE` it was sent.
 #[derive(Default)]
 struct Drop {
   messages: Vec<(String, String)>,
   bare: bool,
   sessions: usize,
+  retrieved: usize,
   deletes: usize,
 }
 
@@ -186,10 +187,14 @@ async fn serve_pop3(stream: TcpStream, drop: Arc<Mutex<Drop>>) {
         Some((_, body)) => multi_line(&format!("{}\r\n", body.split("\r\n\r\n").next().unwrap_or(""))),
         None => "-ERR no such message\r\n".to_owned(),
       },
-      Some("RETR") => match message(&held, 1) {
-        Some((_, body)) => multi_line(&body),
-        None => "-ERR no such message\r\n".to_owned(),
-      },
+      Some("RETR") => {
+        drop.lock().unwrap().retrieved += 1;
+
+        match message(&held, 1) {
+          Some((_, body)) => multi_line(&body),
+          None => "-ERR no such message\r\n".to_owned(),
+        }
+      }
       Some("DELE") => {
         drop.lock().unwrap().deletes += 1;
         "+OK\r\n".to_owned()
@@ -1256,6 +1261,40 @@ async fn every_answer_of_a_draft_names_the_pictures_its_body_shows_and_the_draft
   assert_eq!(write(reply.id.clone(), reply.body.repeat(2)).await.missing_pictures, both);
   assert_eq!(client.draft("box", &reply.id).await.expect("the reply reads").missing_pictures, both);
   assert_eq!(write(other.id, reply.body).await.missing_pictures, both, "another draft's body");
+}
+
+#[tokio::test]
+async fn a_reply_reads_its_original_and_every_picture_it_shows_from_one_fetch() {
+  let both = PICTURED.replace(
+    "\r\n--cut--\r\n",
+
+      "\r\n--cut\r\nContent-Type: image/png\r\nContent-ID: <lost@example.com>\r\n\
+       Content-Disposition: inline\r\nContent-Transfer-Encoding: base64\r\n\r\nb3RoZXIgYnl0ZXM=\r\n--cut--\r\n",
+  );
+  let fixture = fixture("fetch", &[("u-both", &both)], false).await;
+  let client = &fixture.client;
+  let id = client
+    .messages("box", &MessageQuery::default())
+    .await
+    .expect("the inbox lists")
+    .items
+    .remove(0)
+    .id;
+  let before = fixture.drop.lock().unwrap().retrieved;
+  let reply = client
+    .create_draft(
+      "box",
+      &NewDraft {
+        reply_to: Some(id),
+        ..NewDraft::default()
+      },
+    )
+    .await
+    .expect("the reply is started");
+  let carried: Vec<u64> = reply.pictures.iter().map(|one| one.size).collect();
+
+  assert_eq!(carried, [13, 11]);
+  assert_eq!(fixture.drop.lock().unwrap().retrieved, before + 1);
 }
 
 #[tokio::test]

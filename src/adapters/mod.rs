@@ -20,11 +20,14 @@ use tokio::sync::watch;
 use crate::accounts::Account;
 use crate::fault::MailFault;
 use crate::http::{Refused, Standing};
-use crate::mail::{Draft, MailAddress, MailFolder, MailFolderState, MailMessage, MailRef, OpenedPart};
+use crate::mail::{
+  Draft, MailAddress, MailFolder, MailFolderState, MailMessage, MailRef, OpenedPart, Picture,
+};
 use crate::routes::downloads::Disposition;
 use crate::rules::RulesRun;
 use crate::wire::{AccountKind, FieldKind, Fields, MessageQuery, SignIn};
 use crate::wording::Wording;
+use crate::writing::pictures::{picture_of, shown_parts};
 use crate::writing::revision::DraftRevision;
 
 pub use inventory;
@@ -100,6 +103,24 @@ pub trait Mailbox: Send + Sync {
   fn page<'a>(&'a self, query: &'a MessageQuery) -> Pending<'a, (Vec<MailMessage>, bool)>;
   /// One message with its bodies.
   fn message<'a>(&'a self, at: &'a MailRef) -> Pending<'a, Option<MailMessage>>;
+  /// One message with its bodies and the pictures its HTML body shows, each read once from its inline part. A
+  /// mailbox whose server hands a message over whole alone takes them all from one fetch.
+  fn pictured_message<'a>(&'a self, at: &'a MailRef) -> Pending<'a, Option<(MailMessage, Vec<Picture>)>> {
+    Box::pin(async move {
+      let Some(message) = self.message(at).await? else {
+        return Ok(None);
+      };
+      let mut pictures = Vec::new();
+
+      for part in shown_parts(&message) {
+        if let Some((opened, _)) = self.part(at, &part.part).await? {
+          pictures.extend(picture_of(part, opened));
+        }
+      }
+
+      Ok(Some((message, pictures)))
+    })
+  }
   /// One message as a list shows it, without its bodies.
   fn row<'a>(&'a self, at: &'a MailRef) -> Pending<'a, Option<MailMessage>>;
   /// Every message of a conversation, oldest first, each with its bodies.

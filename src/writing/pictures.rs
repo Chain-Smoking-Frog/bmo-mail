@@ -12,7 +12,7 @@ use percent_encoding::percent_decode_str;
 use regex::Regex;
 use ring::digest::{Context, SHA256};
 
-use crate::mail::Picture;
+use crate::mail::{MailMessage, MailPart, OpenedPart, Picture};
 
 /// How many bytes of its SHA-256 a picture is named by.
 const NAMED_BY: usize = 16;
@@ -49,7 +49,7 @@ fn content_id(kind: &str, content: &[u8]) -> String {
 }
 
 /// The one of `held` a content id names: the very id first, else the same without regard to case.
-pub fn named<'a, T>(held: &'a [T], cid: &str, id: impl Fn(&T) -> Option<&str>) -> Option<&'a T> {
+fn named<'a, T>(held: &'a [T], cid: &str, id: impl Fn(&T) -> Option<&str>) -> Option<&'a T> {
   held
     .iter()
     .find(|one| id(one) == Some(cid))
@@ -194,6 +194,26 @@ pub fn shown_names(html: &str) -> Vec<String> {
   .expect("markup read under no limit and by a handler that changes nothing");
 
   names
+}
+
+/// The inline parts of a message its HTML body shows by content id, each once.
+pub fn shown_parts(message: &MailMessage) -> Vec<&MailPart> {
+  let shown: HashSet<&str> = shown_names(message.html.as_deref().unwrap_or_default())
+    .iter()
+    .filter_map(|cid| named(&message.inline, cid, |part| part.cid.as_deref()))
+    .map(|part| part.part.as_str())
+    .collect();
+
+  message.inline.iter().filter(|part| shown.contains(part.part.as_str())).collect()
+}
+
+/// The picture an inline part holds; none where it has no content id or no bytes.
+pub fn picture_of(part: &MailPart, opened: OpenedPart) -> Option<Picture> {
+  Some(Picture {
+    cid: part.cid.clone()?,
+    kind: part.kind.clone(),
+    content: Some(opened.bytes).filter(|bytes| !bytes.is_empty())?,
+  })
 }
 
 /// The markup with each picture an element's `src` shows named by `cid:`, and those pictures. One written as a

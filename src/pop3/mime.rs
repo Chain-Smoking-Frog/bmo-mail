@@ -135,16 +135,29 @@ pub fn read_whole(raw: &[u8]) -> Whole {
   }
 }
 
+/// The parts of the message by their numbers, from one reading of it, each with its transfer encoding undone; none
+/// in the place of a number it has no part of.
+pub fn open_parts(raw: &[u8], numbers: &[&str]) -> Vec<Option<OpenedPart>> {
+  let message = parsed(raw);
+  let all = message.as_ref().map(leaves).unwrap_or_default();
+
+  numbers
+    .iter()
+    .map(|number| {
+      let found = all.iter().find(|one| one.part.part == *number)?;
+
+      Some(OpenedPart {
+        bytes: decode_transfer(body(raw, found), found.part.encoding.as_deref()),
+        kind: Some(found.part.kind.clone()),
+        filename: found.part.filename.clone(),
+      })
+    })
+    .collect()
+}
+
 /// A part of the message by its number, its transfer encoding undone; none where it has no such part.
 pub fn open_part(raw: &[u8], number: &str) -> Option<OpenedPart> {
-  let message = parsed(raw)?;
-  let found = leaves(&message).into_iter().find(|one| one.part.part == number)?;
-
-  Some(OpenedPart {
-    bytes: decode_transfer(body(raw, &found), found.part.encoding.as_deref()),
-    kind: Some(found.part.kind),
-    filename: found.part.filename,
-  })
+  open_parts(raw, &[number]).pop().flatten()
 }
 
 /// The part of the message a content id names.
